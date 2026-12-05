@@ -244,3 +244,48 @@ def test_streamlit_csv_mode_smoke():
     app.radio[0].set_value("CSV").run()
     assert not app.exception
     assert not app.error
+
+
+def test_russian_display_does_not_change_raw_data(data):
+    from ui_labels import display_table
+    items, events, lots = data
+    original = events.copy(deep=True)
+    localized = display_table(events)
+    assert "Код позиции" in localized.columns
+    assert "Дата поставки" in localized.columns
+    assert "Подтверждена" in localized["Статус поставки или заявки"].values
+    assert "Базовые единицы" in localized["Единица количества"].values
+    pd.testing.assert_frame_equal(events, original)
+    assert "Расход: март 2026" in display_table(items).columns
+    assert "Годен до" in display_table(lots).columns
+
+
+def test_all_demo_table_columns_localized(data):
+    import re
+    from ui_labels import display_table
+    result, paths, _, audit = analyze(*data, TODAY)
+    allocation = allocate_budget(result, 1000)
+    for frame in [*data, result, audit, allocation, *paths.values()]:
+        localized = display_table(frame)
+        assert not any(re.fullmatch(r"[a-z][a-z0-9_]*", str(c)) for c in localized.columns)
+    assert "Без замечаний" in display_table(result)["Качество данных"].values
+    assert "🔴 Срочно" in display_table(result)["Приоритет"].values
+
+
+def test_streamlit_tables_in_russian():
+    import re
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
+    assert not app.exception
+    assert not app.error
+    seen = []
+    for element in app.dataframe:
+        cols = list(element.value.columns)
+        # Editor may retain raw field keys internally; labels are configured separately.
+        if set(cols) == {"item_id", "item_name", "warehouse", "adjustment_pct", "adjustment_reason", "min_stock", "safety_days"}:
+            continue
+        seen.extend(cols)
+        assert not any(re.fullmatch(r"[a-z][a-z0-9_]*", str(c)) for c in cols), cols
+    assert "Годен до" in seen
+    assert "Качество данных" in seen
+    assert "Остаток бюджета, ₽" in seen
