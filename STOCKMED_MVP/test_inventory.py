@@ -235,7 +235,9 @@ def test_streamlit_demo_smoke():
     assert not app.exception
     assert not app.error
     assert len(app.metric) >= 4
-    assert len(app.tabs) == 6
+    assert [b.label for b in app.button if b.key and b.key.startswith("nav_")] == [
+        "Панель руководителя", "Разбор позиции", "Серии и качество",
+        "Бюджет", "Проверка прогноза", "Исходные данные"]
 
 
 def test_streamlit_csv_mode_smoke():
@@ -279,13 +281,18 @@ def test_streamlit_tables_in_russian():
     assert not app.exception
     assert not app.error
     seen = []
-    for element in app.dataframe:
-        cols = list(element.value.columns)
-        # Editor may retain raw field keys internally; labels are configured separately.
-        if set(cols) == {"item_id", "item_name", "warehouse", "adjustment_pct", "adjustment_reason", "min_stock", "safety_days"}:
-            continue
-        seen.extend(cols)
-        assert not any(re.fullmatch(r"[a-z][a-z0-9_]*", str(c)) for c in cols), cols
+    for index in range(6):
+        app.button(key=f"nav_{index}").click().run()
+        assert not app.exception
+        assert not app.error
+        assert app.session_state["active_section"] == index
+        for element in app.dataframe:
+            cols = list(element.value.columns)
+            # Editor keeps raw field keys; its visible labels are configured separately.
+            if set(cols) == {"item_id", "item_name", "warehouse", "adjustment_pct", "adjustment_reason", "min_stock", "safety_days"}:
+                continue
+            seen.extend(cols)
+            assert not any(re.fullmatch(r"[a-z][a-z0-9_]*", str(c)) for c in cols), cols
     assert "Годен до" in seen
     assert "Качество данных" in seen
     assert "Остаток бюджета, ₽" in seen
