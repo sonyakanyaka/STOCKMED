@@ -1,0 +1,246 @@
+from datetime import date, timedelta
+from pathlib import Path
+import math
+
+import pandas as pd
+import pytest
+
+from inventory import (WAREHOUSES, EVENTS, LOTS, analyze, demo, simulate,
+                       baseline, backtest, allocate_budget)
+
+TODAY = date(2026, 4, 1)
+HOSP, PALL = WAREHOUSES
+
+
+@pytest.fixture
+def data():
+    return demo(TODAY)
+
+
+def result_for(data, sku="D01", wh=PALL, **kwargs):
+    result, paths, histories, audit = analyze(*data, TODAY, **kwargs)
+    row = result.loc[(result.item_id == sku) & (result.warehouse == wh)].iloc[0]
+    return row, paths.get((sku, wh)), result
+
+
+def test_demo_all_four_positions(data):
+    result, paths, histories, audit = analyze(*data, TODAY)
+    assert len(result) == len(paths) == len(histories) == len(audit) == 4
+    assert len(paths["D01", PALL]) == 91
+
+
+def test_gap_before_confirmed_arrival(data):
+    row, path, _ = result_for(data)
+    assert row.priority == "Красный"
+    assert row.shortage_date == TODAY + timedelta(days=10)
+    assert row.gap_days == 6
+    assert row.next_delivery == TODAY + timedelta(days=16)
+    assert path.loc[path.date < row.next_delivery, "received"].sum() == 0
+    assert path.loc[path.date < row.next_delivery, "unmet"].sum() == pytest.approx(60)
+    assert path.loc[path.date == row.next_delivery, "received"].item() == 300
+
+
+def test_same_sku_separate_warehouses(data):
+    pall, _, _ = result_for(data)
+    hospital, _, _ = result_for(data, wh=HOSP)
+    assert pall.current_stock == 100
+    assert hospital.current_stock == 600
+    assert hospital.shortage_date > pall.shortage_date
+
+
+def test_contract_and_planned_not_inventory(data):
+    row, path, _ = result_for(data)
+    assert row.contract_available == 200 and row.planned == 200
+    assert path.received.sum() == 300
+
+
+def test_requests_separate(data):
+    row, path, _ = result_for(data, sku="D03")
+    assert row.requests == 40
+    assert path.received.sum() == 0
+
+
+def test_arrival_on_day_of_need_prevents_gap():
+    path = simulate(TODAY, [10, 10, 10], [(None, 10)],
+                    {TODAY + timedelta(days=1): 20})
+    assert path.unmet.sum() == 0
+    assert path.balance.tolist() == [0, 10, 0]
+
+
+def test_multiple_arrivals_same_day(data):
+    items, events, lots = data
+    extra = events.iloc[[0]].copy()
+    extra["event_id"] = "E-extra"
+    extra["quantity"] = 20
+    _, path, _ = result_for((items, pd.concat([events, extra]), lots))
+    assert path.received.sum() == 320
+
+
+def test_cancelled_arrival_excluded(data):
+    items, events, lots = data
+    events.loc[events.event_id == "E1", "status"] = "cancelled"
+    _, path, _ = result_for(data)
+    assert path.received.sum() == 0
+
+
+def test_expiry_and_fefo():
+    path = simulate(TODAY, [5, 5, 5], [(TODAY, 8), (None, 10)], {})
+    assert path.expired.tolist() == [0, 3, 0]
+    assert path.unmet.sum() == 0
+    assert path.balance.tolist() == [13, 5, 0]
+
+
+def test_expired_lot_not_usable(data):
+    items, events, lots = data
+    mask = (lots.item_id == "D01") & (lots.warehouse == PALL)
+    lots.loc[mask, "expiry_date"] = str(TODAY - timedelta(days=1))
+    row, path, _ = result_for(data)
+    assert row.usable_stock == 0
+    assert row.shortage_date == TODAY
+    assert path.expired.iloc[0] == 100
+
+
+def test_lots_cannot_exceed_stock(data):
+    items, events, lots = data
+    lots.loc[(lots.item_id == "D01") & (lots.warehouse == PALL), "quantity"] = 101
+    row, path, _ = result_for(data)
+    assert row.priority == "Серый" and path is None
+
+
+def test_unit_conversion(data):
+    items, events, lots = data
+    mask = (items.item_id == "D01") & (items.warehouse == PALL)
+    cols = ["current_stock", "avg_monthly_usage", "contract_available", "additional_requests"] + [c for c in items if c.startswith("usage_")]
+    items[cols] = items[cols].astype(float)
+    items.loc[mask, cols] = items.loc[mask, cols] / 10
+    items.loc[mask, "quantity_unit"] = "pack"
+    events.loc[events.event_id == "E1", ["quantity","quantity_unit"]] = [30, "pack"]
+    row, path, _ = result_for(data)
+    assert row.current_stock == 100
+    assert row.contract_available == 200
+    assert path.received.sum() == 300
+    assert row.shortage_date == TODAY + timedelta(days=10)
+
+
+def test_duplicate_warehouse_key_rejected(data):
+    items, events, lots = data
+    with pytest.raises(ValueError, match="Повтор"):
+        analyze(pd.concat([items, items.iloc[[0]]]), events, lots, TODAY)
+
+
+def test_duplicate_delivery_rejected(data):
+    items, events, lots = data
+    with pytest.raises(ValueError, match="Повтор"):
+        analyze(items, pd.concat([events, events.iloc[[0]]]), lots, TODAY)
+
+
+def test_orphan_event_rejected(data):
+    items, events, lots = data
+    events.loc[0,"item_id"] = "unknown"
+    with pytest.raises(ValueError, match="без соответствующей"):
+        analyze(*data, TODAY)
+
+
+def test_inconsistent_directory_rejected(data):
+    data[0].loc[0,"item_name"] = "other"
+    with pytest.raises(ValueError, match="Справочник"):
+        analyze(*data, TODAY)
+
+
+def test_missing_column_rejected(data):
+    items, events, lots = data
+    with pytest.raises(ValueError, match="Нет столбцов"):
+        analyze(items.drop(columns=["warehouse"]), events, lots, TODAY)
+
+
+@pytest.mark.parametrize("invalid", [-1, float("inf"), "not a number"])
+def test_invalid_stock_is_gray(data, invalid):
+    items = data[0]
+    items["current_stock"] = items.current_stock.astype(object)
+    items.loc[1,"current_stock"] = invalid
+    row, path, _ = result_for(data)
+    assert row.priority == "Серый" and path is None
+
+
+def test_stale_data_blocks_purchase_quantity(data):
+    data[0].loc[1,"updated_at"] = str(TODAY - timedelta(days=8))
+    row, _, _ = result_for(data)
+    assert "устарела" in row.quality
+    assert pd.isna(row.suggested_qty)
+
+
+def test_overdue_arrival_not_counted(data):
+    data[1].loc[0,"delivery_date"] = str(TODAY - timedelta(days=1))
+    row, path, _ = result_for(data)
+    assert path.received.sum() == 0
+    assert "Просроченная" in row.quality
+    assert pd.isna(row.suggested_qty)
+
+
+def test_adjustment_requires_reason(data):
+    data[0].loc[1,"adjustment_pct"] = 50
+    row, path, _ = result_for(data)
+    assert row.priority == "Серый" and path is None
+
+
+def test_adjustment_changes_demand(data):
+    old, _, _ = result_for(data)
+    data[0].loc[1,"adjustment_pct"] = 50
+    data[0].loc[1,"adjustment_reason"] = "Synthetic change"
+    new, _, _ = result_for(data)
+    assert new.forecast_3m == pytest.approx(old.forecast_3m * 1.5)
+    assert new.shortage_date < old.shortage_date
+
+
+def test_seasonal_baseline():
+    h = {date(2024,4,1):100, date(2025,4,1):200, date(2026,3,1):999}
+    assert baseline(h, TODAY, 0)[0] == 150
+
+
+def test_backtest_no_future_leakage():
+    h = {date(2026,i,1):v for i,v in enumerate([10,10,10,20], 1)}
+    r = backtest(h)
+    assert r["periods"] == 1
+    assert r["mape"] == r["wape"] == 50
+
+
+def test_backtest_zero_actual():
+    h = {date(2026,i,1):0 for i in range(1,5)}
+    r = backtest(h)
+    assert r["mape"] is None and r["wape"] is None
+
+
+def test_budget_never_exceeds_limit(data):
+    _, _, result = result_for(data)
+    allocated = allocate_budget(result, 251)
+    assert allocated.allocated_cost.sum() <= 251
+    for _, row in allocated.iterrows():
+        pack = result.loc[(result.item_id == row.item_id) & (result.warehouse == row.warehouse), "pack_size"].item()
+        assert row.allocated_qty % pack == 0
+    assert allocated.remaining_budget.min() >= 0
+
+
+def test_inventory_mass_balance(data):
+    result, paths, _, _ = analyze(*data, TODAY)
+    for (sku, wh), path in paths.items():
+        opening = result.loc[(result.item_id == sku) & (result.warehouse == wh), "current_stock"].item()
+        expected = opening + path.received.sum() - path.expired.sum() - path.demand.sum() + path.unmet.sum()
+        assert path.balance.iloc[-1] == pytest.approx(expected, abs=1e-6)
+        assert path.balance.min() >= 0
+
+
+def test_streamlit_demo_smoke():
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
+    assert not app.exception
+    assert not app.error
+    assert len(app.metric) >= 4
+    assert len(app.tabs) == 6
+
+
+def test_streamlit_csv_mode_smoke():
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=30).run()
+    app.radio[0].set_value("CSV").run()
+    assert not app.exception
+    assert not app.error
