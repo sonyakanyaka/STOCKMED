@@ -1,0 +1,24 @@
+name: STOCKMED tests
+on:
+  push:
+    branches: [feature/pilot-v02, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: STOCKMED_MVP
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m compileall -q inventory.py app.py test_inventory.py
+      - run: python -m pytest -v --tb=short
