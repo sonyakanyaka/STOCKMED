@@ -216,7 +216,9 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
                 issues.append("Нет истории: введённый средний расход")
             elif len(hist) < 3 or max(hist) != (pd.Timestamp(as_of.replace(day=1)) - pd.DateOffset(months=1)).date():
                 issues.append("История короткая или не обновлена")
-            expected_months = list(pd.date_range(min(hist), as_of.replace(day=1), freq="MS", inclusive="left").date) if hist else []
+            declared_months = [date(int(c[6:10]),int(c[11:13]),1) for c in items.columns if re.fullmatch(r"usage_\d{4}_\d{2}", c)]
+            declared_months = [d for d in declared_months if d < as_of.replace(day=1)]
+            expected_months = list(pd.date_range(min(declared_months), as_of.replace(day=1), freq="MS", inclusive="left").date) if declared_months else []
             missing_months = [d for d in expected_months if d not in hist]
             history_coverage = 100 * len(hist) / len(expected_months) if expected_months else 0
             if missing_months:
