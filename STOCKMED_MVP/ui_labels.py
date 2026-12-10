@@ -3,6 +3,10 @@ import re
 import pandas as pd
 
 LABELS = {
+    "quality_status": "Состояние данных", "coverage_status": "Обеспеченность по расчёту",
+    "excess_status": "Избыточность", "expiry_status": "Риск сроков годности",
+    "all_risks": "Все выявленные риски", "history_coverage": "Заполненность истории, %",
+    "missing_months": "Пропущено месяцев", "history_months": "Известно месяцев",
     "item_id": "Код позиции", "item_name": "Наименование", "warehouse": "Склад",
     "category": "Категория", "base_unit": "Базовая единица",
     "quantity_unit": "Единица количества", "pack_size": "Единиц в упаковке",
