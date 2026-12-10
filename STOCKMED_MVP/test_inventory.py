@@ -359,3 +359,69 @@ def test_streamlit_demo_scenario_switch():
     assert app.metric[0].value == "60"
     app.button(key="nav_1").click().run()
     assert not app.exception and not app.error
+
+
+def test_forecast_ui_empty_events_and_overdue():
+    from forecast_ui import events_figure, overdue_deliveries, consumption_profile
+    from demo_scenarios import make_scenario
+    day = date(2026,12,10)
+    items, events, lots = make_scenario(day, "mixed")
+    result, paths, hist, _ = analyze(items, events, lots, day)
+    key = ("S005", HOSP)
+    r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
+    assert events_figure(paths[key], r.base_unit) is None
+    overdue = overdue_deliveries(events, key, day, r.pack_size)
+    assert len(overdue) == 1
+    assert overdue.iloc[0]["Просрочка, дн."] == 4
+    assert consumption_profile(hist[key])[0] == "Относительно стабильный расход"
+
+
+def test_forecast_ui_shortage_shading_and_delivery_labels():
+    from forecast_ui import balance_figure, shortage_intervals, events_figure
+    items, events, lots = demo(TODAY)
+    result, paths, _, _ = analyze(items, events, lots, TODAY)
+    path = paths[("D01", PALL)]
+    runs = shortage_intervals(path)
+    assert runs[0] == (TODAY+timedelta(days=10), TODAY+timedelta(days=15))
+    fig = balance_figure(path, 50, "ед.")
+    assert any(s.type == "rect" for s in fig.layout.shapes)
+    assert any("+300" in a.text for a in fig.layout.annotations)
+    assert all(any(c in "абвгдежзийклмнопрстуфхцчшщэюя" for c in t.lower()) for t in fig.layout.xaxis.ticktext)
+    assert events_figure(path, "ед.") is not None
+
+
+def test_forecast_ui_weekly_totals_and_partial_week():
+    from forecast_ui import weekly_forecast, weekly_figure
+    day = date(2026,12,10)
+    path = simulate(day, [10]*10, [(None, 200)], {})
+    weekly = weekly_forecast(path)
+    assert weekly.days.tolist() == [7,3]
+    assert weekly.demand.tolist() == [70,30]
+    assert weekly.demand.sum() == pytest.approx(path.demand.sum())
+    assert "дек." in weekly.label.iloc[0]
+    assert len(weekly_figure(weekly, "ед.").data) == 1
+
+
+def test_forecast_ui_profiles():
+    from forecast_ui import consumption_profile, ru_month
+    from demo_scenarios import make_scenario
+    day = date(2026,12,10)
+    items, events, lots = make_scenario(day, "mixed")
+    _, _, hist, _ = analyze(items, events, lots, day)
+    assert consumption_profile(hist[("S001", HOSP)])[0] == "Выраженная сезонность"
+    assert consumption_profile({})[0] == "Недостаточно истории"
+    assert ru_month(day) == "дек. 2026"
+    zeros = {date(2025,m,1):0 for m in range(1,13)}
+    assert consumption_profile(zeros)[0] == "Нулевой расход"
+    zeros[date(2025,1,1)] = 100
+    assert consumption_profile(zeros)[0] == "Нерегулярный расход"
+
+
+def test_forecast_ui_overdue_pack_conversion():
+    from forecast_ui import overdue_deliveries
+    e = pd.DataFrame([["D01",PALL,"E1","confirmed",str(TODAY-timedelta(days=2)),3,"pack"],
+                      ["D01",PALL,"E2","planned",str(TODAY-timedelta(days=2)),9,"pack"],
+                      ["D01",HOSP,"E3","confirmed",str(TODAY-timedelta(days=2)),9,"pack"]],
+                     columns=EVENTS)
+    actual = overdue_deliveries(e, ("D01",PALL), TODAY, 10)
+    assert actual["Количество в базовых единицах"].tolist() == [30]
