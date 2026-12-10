@@ -245,6 +245,18 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
             # Explicit heuristic, not a statistically calibrated service level.
             safety = math.ceil(max(minimum, daily * safety_days * (1 + min(cv, 1))))
             relevant = events[(events.item_id == sku) & (events.warehouse == warehouse)]
+            signatures = set()
+            duplicate_candidate = False
+            for _, e in relevant.iterrows():
+                if e.status not in ("confirmed", "planned", "requested"):
+                    continue
+                signature = (e.status, str(e.delivery_date).strip(),
+                             number(e.quantity, "quantity") * factor(e.quantity_unit, pack))
+                if signature in signatures:
+                    duplicate_candidate = True
+                signatures.add(signature)
+            if duplicate_candidate:
+                issues.append("Возможный дубль поставки или заявки: совпадают статус, дата и количество")
             arrivals, planned, requested = {}, 0, requests
             for _, e in relevant.iterrows():
                 if e.status not in STATUS:
@@ -322,7 +334,7 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
                 action += "; обычный срок закупки не закрывает ранний разрыв"
             if qty > 0:
                 action += "; проверить дозаказ" if contract >= qty else "; проверить дозаказ и новую закупку" if contract > 0 else "; проверить новую закупку"
-            quality_block = age > stale_days or any("Просроченная" in s for s in issues)
+            quality_block = age > stale_days or duplicate_candidate or any("Просроченная" in s for s in issues)
             if quality_block:
                 action = "Сначала актуализировать данные; " + action
             # Keep calculated supply risk separate from evidence quality.
