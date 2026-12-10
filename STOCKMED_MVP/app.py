@@ -13,6 +13,8 @@ from inventory import (ITEMS, EVENTS, LOTS, WAREHOUSES, CATEGORIES, PRIORITIES,
 
 from ui_labels import LABELS, VALUES, display_table, localize_message
 from demo_scenarios import SCENARIOS, make_scenario
+from forecast_ui import (balance_figure, events_figure, weekly_forecast, weekly_figure,
+                         consumption_profile, overdue_deliveries, russian_axis, ru_month)
 
 st.set_page_config(page_title="СТОКМЕД | MVP 0.2", page_icon=":material/inventory_2:", layout="wide")
 
@@ -124,7 +126,7 @@ st.markdown("""
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.3</div>
+    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.4</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -307,14 +309,29 @@ with st.container(key="section_content"):
             c.metric("Прогноз 3 мес.", f"{r.forecast_3m:.0f}")
             st.caption(f"Метод: {r.method}. Корректировка: {r.adjustment_pct:g}% — {r.adjustment_reason or 'нет'}. Единица: {r.base_unit}.")
             path = paths[key].copy()
-            fig = px.line(path, x="date", y="balance", labels={"date":"Дата","balance":"Остаток на конец дня"}, title="Ежедневный прогноз остатка")
-            fig.update_traces(line=dict(color="#176d83", width=3))
-            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=20,r=20,t=60,b=20), hovermode="x unified")
-            fig.add_hline(y=r.safety_stock, line_dash="dash", line_color="#b7812e", annotation_text="Страховой запас")
-            for dt in path.loc[path.received.gt(0),"date"]:
-                fig.add_shape(type="line", x0=str(dt), x1=str(dt), y0=0, y1=1, yref="paper", line=dict(dash="dot", color="green"))
-            st.plotly_chart(fig, use_container_width=True)
-            st.plotly_chart(px.bar(display_table(path, round_values=False), x=LABELS["date"], y=[LABELS[k] for k in ("received","unmet","expired")], barmode="group", color_discrete_sequence=["#288b83", "#bb4148", "#c68b28"], labels={"variable":"Показатель","value":"Количество"}, title="Поставки, дефицит и истечение срока"), use_container_width=True)
+            profile, profile_explanation = consumption_profile(histories.get(key, {}))
+            with st.container(border=True):
+                st.markdown(f"**Характер расхода: {profile}**")
+                st.write(profile_explanation)
+                st.caption("Описательная оценка исторических данных по условным порогам, а не новый метод прогноза. На демо профиль синтетический.")
+            overdue = overdue_deliveries(events, key, as_of, r.pack_size)
+            if not overdue.empty:
+                st.warning("Есть просроченные подтверждённые поставки. Они исключены из прогноза до уточнения фактического поступления.", icon=":material/schedule:")
+                st.dataframe(overdue, hide_index=True, use_container_width=True)
+            st.plotly_chart(balance_figure(path, r.safety_stock, r.base_unit), use_container_width=True)
+            st.caption("Бирюзовая линия — прогноз остатка на конец дня; пунктир — страховой запас. Красная область — дни с неудовлетворённой потребностью. Метки +количество показывают подтверждённые поступления в базовых единицах.")
+            event_chart = events_figure(path, r.base_unit)
+            if event_chart is None:
+                st.subheader("Поставки, дефицит и истечение срока")
+                st.info("По учтённым данным в прогнозируемом периоде нет подтверждённых поступлений, неудовлетворённой потребности и прогнозируемых потерь из-за истечения срока годности.", icon=":material/info:")
+                if not overdue.empty:
+                    st.caption("Просроченные поставки показаны отдельно выше и не включены в расчёт.")
+            else:
+                st.plotly_chart(event_chart, use_container_width=True)
+            st.caption("Истечение срока на графике — не все серии с близким сроком годности, а количество, которое по модели останется неиспользованным к этому сроку. Сами сроки серий доступны в разделе «Серии и качество».")
+            weekly = weekly_forecast(path)
+            st.plotly_chart(weekly_figure(weekly, r.base_unit), use_container_width=True)
+            st.caption("Каждый столбец — сумма прогнозируемой потребности за семь дней от даты расчёта. Последняя неделя может быть неполной; её длина указана при наведении. Прогноз не ограничивается имеющимся остатком.")
             path["week"] = [(d-as_of).days//7+1 for d in path.date]
             path["month"] = path.date.map(lambda d: d.strftime("%Y-%m"))
             agg = {"demand":"sum","received":"sum","unmet":"sum","expired":"sum","balance":"last"}
@@ -331,10 +348,13 @@ with st.container(key="section_content"):
             f["usage"] = f["usage"] * f["period"].dt.days_in_month
             f["type"] = "Прогноз (месячный темп)"
             chart = pd.concat([h,f],ignore_index=True).sort_values("period")
-            forecast_fig = px.line(chart,x="period",y="usage",color="type",color_discrete_map={"Факт":"#7897a9","Прогноз (месячный темп)":"#176d83"},labels={"period":"Период","usage":"Расход за полный месяц","type":"Вид данных"},markers=True,title="История и сезонный прогноз расхода")
+            chart["period_ru"] = chart.period.map(ru_month)
+            forecast_fig = px.line(chart,x="period",y="usage",color="type",custom_data=["period_ru"],color_discrete_map={"Факт":"#7897a9","Прогноз (месячный темп)":"#176d83"},labels={"period":"Период","usage":"Расход за полный месяц","type":"Вид данных"},markers=True,title="История и сезонный прогноз расхода")
+            forecast_fig.update_traces(hovertemplate="%{customdata[0]}<br>Расход: %{y:.2f}<extra>%{fullData.name}</extra>")
             forecast_fig.update_traces(selector=dict(name="Прогноз (месячный темп)"),line=dict(dash="dash",width=3))
+            russian_axis(forecast_fig, chart.period, monthly=True)
             if not f.empty:
-                forecast_fig.add_vline(x=f.period.iloc[0].timestamp()*1000,line_dash="dot",line_color="#176d83")
+                forecast_fig.add_vline(x=f.period.iloc[0],line_dash="dot",line_color="#176d83")
             st.plotly_chart(forecast_fig,use_container_width=True)
             st.caption("Для сравнения сезонности прогноз показан в пересчёте на полный календарный месяц, включая крайние неполные месяцы. Фактический объём потребности ровно за три месяца от даты расчёта указан в таблице выше.")
             st.write("Подтверждённые поставки, возможности дозаказа и заявки")
