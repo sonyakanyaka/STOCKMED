@@ -14,7 +14,7 @@ from inventory import (ITEMS, EVENTS, LOTS, WAREHOUSES, CATEGORIES, PRIORITIES,
 from ui_labels import LABELS, VALUES, display_table, localize_message
 from demo_scenarios import SCENARIOS, make_scenario
 from pilot_tools import compare_models, scenario_analysis, pilot_metrics, pilot_demo, PILOT_COLUMNS
-from risk_ui import RISK_CSS, risk_cards_html
+from risk_ui import RISK_CSS, risk_cards_html, action_box_html
 from forecast_ui import (balance_figure, events_figure, weekly_forecast, weekly_figure,
                          consumption_profile, overdue_deliveries, russian_axis, ru_month)
 
@@ -128,7 +128,7 @@ st.markdown("""
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.3 · интерфейс 3.1</div>
+    <div class="sm-hero-tag">MVP 0.3 · интерфейс 3.2</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -311,8 +311,7 @@ with st.container(key="section_content"):
             st.caption("Статусы оцениваются независимо. При недостаточных или устаревших данных выводы об обеспеченности условны.")
             if r.quality != "OK":
                 st.warning(localize_message(r.quality))
-            st.markdown("**Что делать:**")
-            st.write(r.action)
+            st.markdown(action_box_html(r.action), unsafe_allow_html=True)
             a,b,c = st.columns(3)
             a.metric("Остаток", f"{r.current_stock:.0f}")
             b.metric("Страховой запас", f"{r.safety_stock:.0f}")
