@@ -168,7 +168,8 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
     # Common directory: one SKU has one canonical description and packaging.
     for sku, group in items.groupby("item_id"):
         for col in ("item_name", "category", "base_unit", "pack_size"):
-            if group[col].astype(str).str.strip().nunique(dropna=False) != 1:
+            values = pd.to_numeric(group[col], errors="coerce") if col == "pack_size" else group[col].astype(str).str.strip()
+            if values.nunique(dropna=False) != 1:
                 raise ValueError(f"Справочник {sku}: расхождение {col} между складами")
     end = (pd.Timestamp(as_of) + pd.DateOffset(months=3)).date()
     horizon = (end - as_of).days
@@ -215,6 +216,13 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
                 issues.append("Нет истории: введённый средний расход")
             elif len(hist) < 3 or max(hist) != (pd.Timestamp(as_of.replace(day=1)) - pd.DateOffset(months=1)).date():
                 issues.append("История короткая или не обновлена")
+            declared_months = [date(int(c[6:10]),int(c[11:13]),1) for c in items.columns if re.fullmatch(r"usage_\d{4}_\d{2}", c)]
+            declared_months = [d for d in declared_months if d < as_of.replace(day=1)]
+            expected_months = list(pd.date_range(min(declared_months), as_of.replace(day=1), freq="MS", inclusive="left").date) if declared_months else []
+            missing_months = [d for d in expected_months if d not in hist]
+            history_coverage = 100 * len(hist) / len(expected_months) if expected_months else 0
+            if missing_months:
+                issues.append("Пропущенные месяцы истории: " + ", ".join(d.strftime("%Y-%m") for d in missing_months))
             if avg == 0 and not any(hist.values()):
                 issues.append("Нулевой расход: подтвердите отсутствие потребности")
             pct = number(optional(row, "adjustment_pct", 0), "adjustment_pct", -100)
@@ -239,6 +247,18 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
             # Explicit heuristic, not a statistically calibrated service level.
             safety = math.ceil(max(minimum, daily * safety_days * (1 + min(cv, 1))))
             relevant = events[(events.item_id == sku) & (events.warehouse == warehouse)]
+            signatures = set()
+            duplicate_candidate = False
+            for _, e in relevant.iterrows():
+                if e.status not in ("confirmed", "planned", "requested"):
+                    continue
+                signature = (e.status, str(e.delivery_date).strip(),
+                             number(e.quantity, "quantity") * factor(e.quantity_unit, pack))
+                if signature in signatures:
+                    duplicate_candidate = True
+                signatures.add(signature)
+            if duplicate_candidate:
+                issues.append("Возможный дубль поставки или заявки: совпадают статус, дата и количество")
             arrivals, planned, requested = {}, 0, requests
             for _, e in relevant.iterrows():
                 if e.status not in STATUS:
@@ -316,14 +336,30 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
                 action += "; обычный срок закупки не закрывает ранний разрыв"
             if qty > 0:
                 action += "; проверить дозаказ" if contract >= qty else "; проверить дозаказ и новую закупку" if contract > 0 else "; проверить новую закупку"
-            quality_block = age > stale_days or any("Просроченная" in s for s in issues)
+            quality_block = age > stale_days or duplicate_candidate or any("Просроченная" in s for s in issues)
             if quality_block:
                 action = "Сначала актуализировать данные; " + action
-            if issues and status == "Зелёный":
-                status = "Серый"
-                explanation = "Нет выявленных рисков, но данные неполны"
+            # Keep calculated supply risk separate from evidence quality.
+            coverage_status = ("Дефицит" if first else "Ниже страхового запаса" if below
+                               else "Достаточно по расчёту")
+            excess_flag = (daily > 0 and stock - expired_now > daily * excess_days) or (daily == 0 and stock > 0)
+            expiry_flag = bool(expired_now or expiring or visible.expired.sum() > 1e-7)
+            risks = []
+            if first:
+                risks.append(f"Дефицит с {first}")
+            if below:
+                risks.append(f"Ниже страхового запаса с {below}")
+            if excess_flag:
+                risks.append("Возможный излишек / запас при нулевом расходе")
+            if expiry_flag:
+                risks.append("Риск сроков годности")
             if quality_block:
                 qty = None
+                if status == "Зелёный":
+                    status = "Серый"
+                    explanation = "Обеспеченность по расчёту достаточна, но требуется актуализация"
+            quality_status = ("Расчёт условный — обновить данные" if quality_block else
+                              "Есть замечания" if issues else "Без замечаний")
             summary = {**base, "priority": status, "criticality": row.criticality,
                        "explanation": f"{warehouse}: {explanation}", "action": action,
                        "current_stock": stock, "usable_stock": stock - expired_now,
@@ -337,7 +373,12 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
                        "projected_expired": float(visible.expired.sum()),
                        "suggested_qty": qty, "suggested_cost": qty * price if qty is not None and price > 0 else None,
                        "unit_price": price, "pack_size": pack, "updated_at": updated,
-                       "quality": "; ".join(issues) or "OK", "adjustment_pct": pct,
+                       "quality": "; ".join(issues) or "OK", "quality_status": quality_status,
+                       "coverage_status": coverage_status, "excess_status": "Возможный излишек" if excess_flag else "Не выявлен",
+                       "expiry_status": "Требует внимания" if expiry_flag else "Не выявлен",
+                       "all_risks": "; ".join(risks) or "Не выявлены по расчёту",
+                       "history_coverage": history_coverage, "missing_months": len(missing_months),
+                       "history_months": len(hist), "adjustment_pct": pct,
                        "adjustment_reason": reason, "method": "; ".join(sorted(methods)),
                        "cv": cv, "lead_time_days": lead, "safety_days": safety_days}
             summaries.append(summary)
@@ -345,7 +386,10 @@ def analyze(items, events, lots, as_of, stale_days=7, normal_safety=7,
         except (ValueError, TypeError, OverflowError) as exc:
             summaries.append({**base, "priority": "Серый", "criticality": str(row.criticality),
                               "explanation": f"{warehouse}: расчёт невозможен",
-                              "action": "Исправить исходные данные", "quality": str(exc)})
+                              "action": "Исправить исходные данные", "quality": str(exc),
+                              "quality_status": "Расчёт заблокирован", "coverage_status": "Не рассчитано",
+                              "excess_status": "Не рассчитано", "expiry_status": "Не рассчитано",
+                              "all_risks": "Не рассчитаны"})
     result = pd.DataFrame(summaries)
     for col in ["shortage_date", "below_safety_date", "suggested_qty", "suggested_cost", "pack_size",
                 "unit_price", "forecast_3m", "expiring", "projected_expired", "current_stock"]:

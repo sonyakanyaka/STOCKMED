@@ -425,3 +425,158 @@ def test_forecast_ui_overdue_pack_conversion():
                      columns=EVENTS)
     actual = overdue_deliveries(e, ("D01",PALL), TODAY, 10)
     assert actual["Количество в базовых единицах"].tolist() == [30]
+
+
+def test_v03_risks_independent(data):
+    items, events, lots = data
+    # Sufficient stock, but unknown expiration of future delivery is a quality issue.
+    row, _, _ = result_for(data, wh=HOSP)
+    # Force an adequately covered item with a delivery and no excess.
+    items.loc[0,"current_stock"] = 400
+    lots.loc[(lots.item_id=="D01") & (lots.warehouse==HOSP),"quantity"] = 400
+    extra = pd.DataFrame([["D01",HOSP,"E-hosp","confirmed",str(TODAY+timedelta(days=10)),800,"base"]],columns=EVENTS)
+    row, _, _ = result_for((items,pd.concat([events,extra]),lots),wh=HOSP)
+    assert row.coverage_status == "Достаточно по расчёту"
+    assert row.quality_status == "Есть замечания"
+    assert row.priority == "Зелёный"
+
+
+def test_v03_missing_is_not_zero(data):
+    items, events, lots = data
+    items.loc[1,"usage_2025_10"] = float("nan")
+    items.loc[1,"usage_2025_11"] = 0
+    row, _, _ = result_for(data)
+    assert row.missing_months == 1
+    assert row.history_months == 35
+    assert row.history_coverage == pytest.approx(35/36*100)
+    assert "2025-10" in row.quality and "2025-11" not in row.quality
+
+
+def test_v03_possible_duplicate_blocks_recommendation(data):
+    items, events, lots = data
+    extra=events.iloc[[0]].copy()
+    extra["event_id"]="E-other-id"
+    row,_,_=result_for((items,pd.concat([events,extra]),lots))
+    assert "Возможный дубль" in row.quality
+    assert pd.isna(row.suggested_qty)
+    assert row.quality_status == "Расчёт условный — обновить данные"
+
+
+def test_v03_multiple_risks(data):
+    items, events, lots = data
+    lots.loc[(lots.item_id=="D01") & (lots.warehouse==PALL),"expiry_date"]=str(TODAY+timedelta(days=2))
+    row,_,_=result_for(data)
+    assert "Дефицит" in row.all_risks
+    assert "Риск сроков годности" in row.all_risks
+    assert row.expiry_status=="Требует внимания"
+
+
+def test_v03_scenario_no_mutation(data):
+    from pilot_tools import scenario_analysis
+    snapshots=[x.copy(deep=True) for x in data]
+    before,after,rb,ra=scenario_analysis(*data,("D01",PALL),TODAY,25,7)
+    assert ra.forecast_3m == pytest.approx(rb.forecast_3m*1.25)
+    assert ra.next_delivery==rb.next_delivery+timedelta(days=7)
+    assert ra.shortage_date<=rb.shortage_date
+    for actual,original in zip(data,snapshots):
+        pd.testing.assert_frame_equal(actual,original)
+    same1,same2,_,_=scenario_analysis(*data,("D01",PALL),TODAY,0,0)
+    pd.testing.assert_frame_equal(same1,same2)
+
+
+def test_v03_experimental_models_comparable(data):
+    from pilot_tools import compare_models, METHODS, experimental_prediction
+    _,_,hist,_=analyze(*data,TODAY)
+    h=hist[("D01",HOSP)]
+    scores=compare_models(h)
+    assert len(scores)==len(METHODS)+1
+    assert set(scores["Проверено месяцев"])=={12}
+    assert (scores["MAE, ед."]>=0).all()
+    assert compare_models(dict(list(h.items())[:12])).empty
+    for method in METHODS:
+        assert experimental_prediction(h,TODAY,method)>=0
+
+
+def test_v03_pilot_metrics():
+    from pilot_tools import pilot_demo,pilot_metrics
+    log=pilot_demo(TODAY)
+    m=pilot_metrics(log)
+    assert m["Окон"]==5
+    assert m["Ранних подтверждённых сигналов"]==1
+    assert m["Пропущено или поздно"]==2
+    assert m["Ложных сигналов"]==1
+    assert m["Средняя заблаговременность, дн."]==8
+    assert m["Доля обнаруженных заранее, %"]==pytest.approx(100/3)
+    assert m["Экономия времени, %"]==pytest.approx(100*(150-50)/150)
+    with pytest.raises(ValueError):
+        pilot_metrics(pd.concat([log,log.iloc[[0]]]))
+
+
+def test_v03_ui_scenario_and_models():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    app.button(key="whatif_run").click().run()
+    assert not app.exception and not app.error
+    app.button(key="nav_4").click().run()
+    assert not app.exception and not app.error
+    assert any("Метод" in x.value.columns for x in app.dataframe)
+    assert any("Показатель" in x.value.columns for x in app.dataframe)
+
+
+def test_v03_risk_cards_independent_and_escaped():
+    from types import SimpleNamespace
+    from risk_ui import risk_cards_html, RISK_CSS
+    row=SimpleNamespace(coverage_status="Дефицит",excess_status="Не выявлен",
+        expiry_status="Требует внимания",quality_status="Расчёт условный — обновить данные",
+        all_risks="Дефицит с 2026-12-10; Риск сроков годности; <script>alert(1)</script>")
+    html=risk_cards_html(row)
+    assert html.count('class="sm-risk-card"')==4
+    assert html.count('class="sm-risk-icon"')==4
+    assert html.count('sm-risk-value sm-risk-danger')==1
+    assert html.count('sm-risk-value sm-risk-good')==1
+    assert html.count('sm-risk-value sm-risk-warning')==2
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert html.count("<li>")==3
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in RISK_CSS
+    assert "grid-template-columns:1fr" in RISK_CSS
+
+
+def test_v03_risk_cards_in_position_view():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    assert not app.exception and not app.error
+    card=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
+    for label in ("Обеспеченность","Избыточность","Сроки годности","Качество данных","Все выявленные риски"):
+        assert label in card
+    current = app.selectbox[1].value
+    other = ("S005", HOSP) if current != ("S005", HOSP) else ("S001", HOSP)
+    app.selectbox[1].set_value(other).run()
+    assert not app.exception and not app.error
+    card2=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
+    assert card2.count('class="sm-risk-card"')==4
+
+
+def test_v03_action_card_preserves_steps_and_escapes():
+    from risk_ui import action_box_html
+    source = "Сначала актуализировать данные; проверить дозаказ и новую закупку; <script>alert(1)</script>"
+    html = action_box_html(source)
+    assert 'class="sm-action-box"' in html
+    assert "<h3>Что делать</h3>" in html
+    assert html.count("<li>") == 3
+    assert html.index("Сначала актуализировать данные") < html.index("проверить дозаказ и новую закупку")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert action_box_html("Проверять при обновлении данных").count("<li>")==1
+    assert "Рекомендация недоступна" in action_box_html("")
+
+
+def test_v03_action_card_in_position_view():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    assert not app.exception and not app.error
+    card=next(x.value for x in app.markdown if 'class="sm-action-box"' in x.value)
+    assert "<h3>Что делать</h3>" in card
+    assert "<li>" in card
+    assert "Не являются оформленным заказом" in card

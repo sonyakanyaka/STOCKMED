@@ -13,10 +13,12 @@ from inventory import (ITEMS, EVENTS, LOTS, WAREHOUSES, CATEGORIES, PRIORITIES,
 
 from ui_labels import LABELS, VALUES, display_table, localize_message
 from demo_scenarios import SCENARIOS, make_scenario
+from pilot_tools import compare_models, scenario_analysis, pilot_metrics, pilot_demo, PILOT_COLUMNS
+from risk_ui import RISK_CSS, risk_cards_html, action_box_html
 from forecast_ui import (balance_figure, events_figure, weekly_forecast, weekly_figure,
                          consumption_profile, overdue_deliveries, russian_axis, ru_month)
 
-st.set_page_config(page_title="СТОКМЕД | MVP 0.2", page_icon=":material/inventory_2:", layout="wide")
+st.set_page_config(page_title="СТОКМЕД | MVP 0.3", page_icon=":material/inventory_2:", layout="wide")
 
 st.markdown("""
 <style>
@@ -126,7 +128,7 @@ st.markdown("""
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.4</div>
+    <div class="sm-hero-tag">MVP 0.3 · интерфейс 3.2</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -136,6 +138,8 @@ st.markdown("""
   </div>
 </section>
 """, unsafe_allow_html=True)
+
+st.markdown("<style>" + RISK_CSS + "</style>", unsafe_allow_html=True)
 
 st.warning("Демонстрационная версия: на публичном сайте используйте только синтетические данные. Решения принимает специалист. Для реального пилота необходима согласованная защищённая площадка.", icon=":material/info:")
 with st.sidebar:
@@ -279,7 +283,8 @@ with st.container(key="section_content"):
         priorities = f3.multiselect("Приоритет", PRIORITIES, default=PRIORITIES, format_func=lambda p: VALUES["priority"].get(p, p))
         view = result[result.warehouse.isin(wh) & result.category.isin(cat) & result.priority.isin(priorities)]
         columns = {"priority":"Приоритет", "item_name":"Позиция", "warehouse":"Склад", "explanation":"Почему", "action":"Действие", "current_stock":"Остаток", "shortage_date":"Первый дефицит", "next_delivery":"Ближайшая поставка", "gap_days":"Дней до следующей поставки", "safety_stock":"Страховой запас", "quality":"Качество"}
-        st.caption(f"Показано {len(view)} из {len(result)} позиций. Для подробного графика откройте «Разбор позиции».")
+        columns.update({"coverage_status":"","excess_status":"","expiry_status":"","quality_status":"","all_risks":""})
+        st.caption(f"Показано {len(view)} из {len(result)} позиций. Обеспеченность, сроки и качество оцениваются отдельно; при плохих данных выводы условны. Для подробного графика откройте «Разбор позиции».")
         st.dataframe(display_table(view.reindex(columns=list(columns))), hide_index=True, use_container_width=True)
         st.subheader("Сводка по складам и категориям")
         st.dataframe(display_table(result.groupby(["warehouse","category","priority"]).size().rename("Позиций").reset_index()), hide_index=True, use_container_width=True)
@@ -299,10 +304,14 @@ with st.container(key="section_content"):
                 st.caption("Для выраженной сезонности выберите парацетамол, лоратадин или раствор для регидратации. Профили расхода условные.")
             r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
             st.subheader(r.item_name)
+            st.caption(f"Склад: {key[1]} · Код позиции: {key[0]}")
             st.markdown(f"**{VALUES['priority'].get(r.priority, r.priority)}**")
             st.write(r.explanation)
-            st.markdown("**Что делать:**")
-            st.write(r.action)
+            st.markdown(risk_cards_html(r), unsafe_allow_html=True)
+            st.caption("Статусы оцениваются независимо. При недостаточных или устаревших данных выводы об обеспеченности условны.")
+            if r.quality != "OK":
+                st.warning(localize_message(r.quality))
+            st.markdown(action_box_html(r.action), unsafe_allow_html=True)
             a,b,c = st.columns(3)
             a.metric("Остаток", f"{r.current_stock:.0f}")
             b.metric("Страховой запас", f"{r.safety_stock:.0f}")
@@ -359,13 +368,29 @@ with st.container(key="section_content"):
             st.caption("Для сравнения сезонности прогноз показан в пересчёте на полный календарный месяц, включая крайние неполные месяцы. Фактический объём потребности ровно за три месяца от даты расчёта указан в таблице выше.")
             st.write("Подтверждённые поставки, возможности дозаказа и заявки")
             st.dataframe(pd.DataFrame([{"Подтверждено за 3 мес.":r.confirmed_3m,"Свободно по договору":r.contract_available,"Не подтверждено":r.planned,"Заявки":r.requests}]),hide_index=True)
+            with st.expander(":material/tune: Что произойдёт при изменении условий?"):
+                st.caption("Эксперимент: исходные данные не изменяются. Задержка сдвигает только будущие подтверждённые поставки этой позиции; просроченные остаются исключёнными.")
+                growth = st.slider("Изменение потребности, %", -50, 100, 0, key="whatif_growth")
+                delay = st.slider("Задержка подтверждённых поставок, дней", 0, 60, 0, key="whatif_delay")
+                if st.button("Рассчитать сценарий", key="whatif_run", type="primary"):
+                    try:
+                        before, after, rb, ra = scenario_analysis(items, events, lots, key, as_of, growth, delay,
+                            stale_days=stale, normal_safety=normal, critical_safety=critical, expiry_days=expiry, excess_days=excess)
+                        comparison = pd.DataFrame({"Показатель":["Потребность за 3 месяца","Неудовлетворённая потребность","Дней с дефицитом","Остаток на конец периода","Дата первого дефицита"],
+                            "Исходный расчёт":[f"{rb.forecast_3m:.2f}",f"{rb.unmet_qty:.2f}",str(rb.unmet_days),f"{before.balance.iloc[-1]:.2f}",str(rb.shortage_date or "нет")],
+                            "Сценарий":[f"{ra.forecast_3m:.2f}",f"{ra.unmet_qty:.2f}",str(ra.unmet_days),f"{after.balance.iloc[-1]:.2f}",str(ra.shortage_date or "нет")]})
+                        st.dataframe(comparison, hide_index=True)
+                        st.plotly_chart(balance_figure(after, ra.safety_stock, ra.base_unit), use_container_width=True, key="whatif_chart")
+                        st.caption("Результат гипотетический, не заявка на закупку. " + str(ra.quality))
+                    except ValueError as exc:
+                        st.warning(str(exc))
             with st.expander(":material/list_alt: Показать подробный расчёт по дням"):
                 st.dataframe(display_table(path.drop(columns=["week","month"])),hide_index=True, use_container_width=True)
     elif active == 2:
         st.subheader("Сроки годности и качество данных")
         st.caption("Первая таблица показывает риски по позициям. Вторая — исходные серии и даты годности.")
         st.markdown("**Риски и актуальность сведений**")
-        st.dataframe(display_table(result.reindex(columns=["item_id","item_name","warehouse","updated_at","expiring","expired_now","projected_expired","quality"])),hide_index=True, use_container_width=True)
+        st.dataframe(display_table(result.reindex(columns=["item_id","item_name","warehouse","updated_at","expiring","expired_now","projected_expired","quality_status","history_coverage","history_months","missing_months","quality"])),hide_index=True, use_container_width=True)
         st.markdown("**Серии на складах**")
         st.dataframe(display_table(lots),hide_index=True, use_container_width=True)
         st.caption("FEFO: модель использует в первую очередь серии с ближайшим сроком. Неизвестные сроки будущих поставок не моделируются.")
@@ -388,9 +413,34 @@ with st.container(key="section_content"):
         else:
             st.dataframe(display_table(audit),hide_index=True, use_container_width=True)
         st.caption("MAPE исключает месяцы с нулевым фактом; WAPE рассчитывается при ненулевой сумме факта. Результаты демо не доказывают точность на реальных данных.")
-        st.write("Для оценки сигналов нужны датированные исторические снимки запасов и поставок, а также фактические случаи дефицита. Метрики раннего предупреждения, пропусков и ложных сигналов пока не рассчитаны.")
-        template = pd.DataFrame(columns=["item_id","warehouse","snapshot_date","alert_date","actual_shortage_date","alert_confirmed","manual_minutes","stockmed_minutes"])
-        st.download_button("⬇ Скачать шаблон журнала пилота (CSV)",csv_bytes(display_table(template)),"pilot_log.csv",type="primary")
+        st.subheader("Сравнение экспериментальных моделей")
+        st.caption("Одинаковые проверочные месяцы, прогноз на месяц вперёд; фиксированные параметры. Результаты не заменяют текущую модель автоматически и не являются независимой оценкой выбранного победителя.")
+        if histories:
+            model_key = st.selectbox("Позиция для сравнения методов", list(histories), format_func=lambda k: f"{k[0]} — {k[1]}", key="model_position")
+            scores = compare_models(histories[model_key])
+            if scores.empty:
+                st.info("Для сопоставления методов требуется не менее 30 последовательных известных месяцев.")
+            else:
+                st.dataframe(scores.round(2), hide_index=True, use_container_width=True)
+                st.caption("MAE — средняя абсолютная ошибка; WAPE — ошибка относительно суммарного расхода; MAPE исключает нулевые фактические месяцы.")
+        st.subheader("Оценка предупреждений в пилоте")
+        st.caption("Предварительная методика: одна строка — независимое полностью наблюдаемое окно по позиции и складу. Даты отсутствуют только когда события действительно не было; сигнал в день дефицита или позже считается поздним. Окончательные правила согласуются с заказчиком.")
+        sample_log = pilot_demo(as_of)
+        st.download_button("Скачать заполненный синтетический журнал (CSV)",csv_bytes(sample_log),"pilot_demo.csv")
+        st.download_button("Скачать пустой шаблон журнала (CSV)",csv_bytes(pd.DataFrame(columns=PILOT_COLUMNS)),"pilot_log.csv",type="primary")
+        log_mode = st.radio("Источник журнала", ["Синтетический пример","Загрузить CSV"], key="pilot_mode")
+        log = sample_log if log_mode == "Синтетический пример" else None
+        if log_mode == "Загрузить CSV":
+            f = st.file_uploader("Журнал полностью наблюдаемых окон (CSV)", type=["csv"], key="pilot_upload")
+            if f is not None:
+                log = read_csv(f)
+        if log is not None:
+            try:
+                metrics = pilot_metrics(log)
+                st.dataframe(pd.DataFrame([{"Показатель":k,"Значение":round(v,2) if isinstance(v,(float,int)) else "Нет данных"} for k,v in metrics.items()]),hide_index=True)
+                st.caption("Синтетический пример не является результатом пилота. Расчёт использует переданные даты; воспроизведение исторических снимков пока не автоматизировано.")
+            except ValueError as exc:
+                st.error(localize_message(str(exc)))
     elif active == 5:
         st.subheader("Данные, использованные в расчёте")
         st.caption("Здесь можно проверить исходные значения. Таблицы предназначены для просмотра, а не для складских операций.")

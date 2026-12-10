@@ -1,0 +1,24 @@
+name: STOCKMED load benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/pilot-v03]
+    paths:
+      - STOCKMED_MVP/benchmark.py
+      - .github/workflows/stockmed-benchmark.yml
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: STOCKMED_MVP
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python benchmark.py 100 1000 5000 10000
