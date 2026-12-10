@@ -522,3 +522,35 @@ def test_v03_ui_scenario_and_models():
     assert not app.exception and not app.error
     assert any("Метод" in x.value.columns for x in app.dataframe)
     assert any("Показатель" in x.value.columns for x in app.dataframe)
+
+
+def test_v03_risk_cards_independent_and_escaped():
+    from types import SimpleNamespace
+    from risk_ui import risk_cards_html, RISK_CSS
+    row=SimpleNamespace(coverage_status="Дефицит",excess_status="Не выявлен",
+        expiry_status="Требует внимания",quality_status="Расчёт условный — обновить данные",
+        all_risks="Дефицит с 2026-12-10; Риск сроков годности; <script>alert(1)</script>")
+    html=risk_cards_html(row)
+    assert html.count('class="sm-risk-card"')==4
+    assert html.count('class="sm-risk-icon"')==4
+    assert html.count('sm-risk-value sm-risk-danger')==1
+    assert html.count('sm-risk-value sm-risk-good')==1
+    assert html.count('sm-risk-value sm-risk-warning')==2
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert html.count("<li>")==3
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in RISK_CSS
+    assert "grid-template-columns:1fr" in RISK_CSS
+
+
+def test_v03_risk_cards_in_position_view():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    assert not app.exception and not app.error
+    card=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
+    for label in ("Обеспеченность","Избыточность","Сроки годности","Качество данных","Все выявленные риски"):
+        assert label in card
+    app.selectbox[1].select_index(1).run()
+    assert not app.exception and not app.error
+    card2=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
+    assert card2.count('class="sm-risk-card"')==4
