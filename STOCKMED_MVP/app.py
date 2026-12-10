@@ -14,35 +14,127 @@ st.set_page_config(page_title="СТОКМЕД | MVP 0.2", page_icon=":material/i
 
 st.markdown("""
 <style>
-.block-container {max-width: 1540px; padding-top: 2rem; padding-bottom: 3rem;}
-[data-testid="stSidebar"] {border-right: 1px solid rgba(125,140,155,.22);}
-[data-testid="stMetric"] {border:1px solid rgba(125,140,155,.25); border-radius:14px;
-  padding:15px 17px; min-height:108px; box-shadow:0 2px 6px rgba(0,0,0,.035);}
-[data-testid="stMetricLabel"] {font-weight:550;}
-[data-testid="stExpander"] details {border-radius:12px;}
-[data-testid="stDownloadButton"] button, [data-testid="stButton"] button {
-  min-height:44px; border-radius:10px; font-weight:600; cursor:pointer;}
-[data-testid="stDownloadButton"] button[kind="primary"] {
-  background:#155e75; border-color:#155e75; color:white;}
-.st-key-main_navigation [data-testid="stButton"] button {
-  min-height:70px; padding:12px; border-radius:12px; width:100%;
-  border:1px solid rgba(125,140,155,.42); font-weight:650;
-  transition:background .15s, border-color .15s, box-shadow .15s;
+:root {
+    --sm-ink: #182c3b;
+    --sm-muted: #526a79;
+    --sm-accent: #176d83;
+    --sm-border: #d7e5ed;
+    --sm-surface: #ffffff;
+    --sm-shadow: 0 5px 22px rgba(37,76,101,.055);
 }
-.st-key-main_navigation [data-testid="stButton"] button p {font-size:1.04rem; font-weight:650;}
-.st-key-main_navigation [data-testid="stButton"] button:hover {border-color:#0e7490; box-shadow:0 2px 8px rgba(14,116,144,.12);}
-.st-key-main_navigation [data-testid="stButton"] button[kind="primary"] {background:#155e75; border-color:#155e75; color:white;}
-.st-key-main_navigation [data-testid="stButton"] button:focus-visible {outline:3px solid #0891b2; outline-offset:2px;}
-@media (max-width:640px) {.st-key-main_navigation [data-testid="stButton"] button {min-height:52px;}}
+[data-testid="stAppViewContainer"] {background: #f2f7fa;}
+[data-testid="stHeader"] {background: rgba(242,247,250,.94);}
+.block-container {max-width: 1440px; padding-top: 3.3rem; padding-bottom: 3rem;}
+[data-testid="stSidebar"] {background: #e7f0f5; border-right: 1px solid #d6e4ec;}
+[data-testid="stSidebarContent"] {padding-top: .5rem;}
+[data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 {font-size: 1.15rem; letter-spacing: -.025em;}
+h1,h2,h3 {letter-spacing: -.025em;}
+h2 {font-size: 1.55rem;}
+h3 {font-size: 1.22rem;}
+.sm-hero {
+    position: relative; overflow: hidden; isolation:isolate;
+    background: linear-gradient(118deg,#fff 5%,#f6fbfd 52%,#dceef4 100%);
+    border: 1px solid #dce8ee; border-radius: 22px; box-shadow: var(--sm-shadow);
+    padding: clamp(20px,3vw,38px); margin-bottom: .3rem;
+}
+.sm-hero::before {
+    content:""; position:absolute; z-index:-1; width:380px; height:380px;
+    right:-90px; top:-150px; border-radius:50%;
+    background: radial-gradient(circle,#b8dce8 0%,rgba(184,220,232,0) 69%);
+}
+.sm-hero-inner {display:flex; align-items:center; justify-content:space-between; gap:28px; flex-wrap:wrap;}
+.sm-brand {display:flex; gap:12px; align-items:center; margin-bottom:18px;}
+.sm-logo {
+    background:#e4f1f5; color:#176d83; border:1px solid #cde2e9;
+    display:grid; place-items:center; width:44px; height:44px; border-radius:13px;
+}
+.sm-logo svg {width:25px; height:25px;}
+.sm-wordmark {font-size:1.04rem; letter-spacing:.1em; font-weight:750; color:#183747;}
+.sm-kicker {font-size:.72rem; color:#526a79; font-weight:650; letter-spacing:.075em;}
+.sm-hero h1 {font-size:clamp(1.65rem,3vw,2.55rem); line-height:1.16; margin:0 0 11px; padding:0; color:#182c3b; max-width:790px;}
+.sm-hero h1 span {color:#176d83;}
+.sm-hero p {font-size:.98rem; color:#526a79; line-height:1.55; margin:0; max-width:680px;}
+.sm-hero-tag {align-self:flex-start; border:1px solid #c8dfe8; background:#fff; color:#365a6a; border-radius:100px; padding:7px 13px; font-size:.78rem; font-weight:650; white-space:nowrap;}
+.sm-steps {display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:23px; padding-top:17px; border-top:1px solid #dce8ee; color:#365a6a; font-size:.86rem;}
+.sm-steps span {display:flex; align-items:center; gap:7px;}
+.sm-step-num {background:#e2eef3; color:#176d83; border-radius:50%; width:24px; height:24px; display:inline-grid; place-items:center; font-size:.74rem; font-weight:750;}
+[data-testid="stMetric"] {
+    background: var(--sm-surface); border:1px solid var(--sm-border); border-radius:16px;
+    padding:16px 18px; min-height:104px; box-shadow:var(--sm-shadow);
+}
+[data-testid="stMetricLabel"] {font-weight:550;}
+[data-testid="stMetricValue"] {font-variant-numeric:tabular-nums;}
+.st-key-overview_metrics [data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"] {border-top:3px solid #bb4148;}
+.st-key-overview_metrics [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] {border-top:3px solid #c68b28;}
+.st-key-overview_metrics [data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] {border-top:3px solid #7d929e;}
+[data-testid="stExpander"] details {background:#fff; border:1px solid var(--sm-border); border-radius:13px;}
+[data-testid="stExpander"] summary {min-height:44px; font-weight:550;}
+[data-testid="stDataFrame"] {background:#fff; border-radius:12px;}
+[data-testid="stPlotlyChart"] {background:#fff; border:1px solid var(--sm-border); border-radius:16px; padding:5px; box-shadow:var(--sm-shadow);}
+[data-testid="stAlert"] {border-radius:12px;}
+[data-testid="stDownloadButton"] button, [data-testid="stButton"] button {
+    min-height:44px; border-radius:11px; font-weight:600; cursor:pointer;
+}
+[data-testid="stDownloadButton"] button[kind="primary"] {
+    background:#176d83; border-color:#176d83; color:white;
+}
+.st-key-main_navigation [data-testid="stButton"] button {
+    min-height:76px; padding:13px 15px; border-radius:15px; width:100%;
+    background:#fff; color:#234052; border:1px solid #ccdfe8; font-weight:650;
+    box-shadow:0 3px 12px rgba(37,76,101,.04);
+    transition:background .15s, border-color .15s, box-shadow .15s;
+}
+.st-key-main_navigation [data-testid="stButton"] button p {font-size:1.02rem; font-weight:650;}
+.st-key-main_navigation [data-testid="stButton"] button:hover {
+    background:#eaf5f8; border-color:#176d83; color:#164e60; box-shadow:0 4px 14px rgba(23,109,131,.10);
+}
+.st-key-main_navigation [data-testid="stButton"] button[kind="primary"] {
+    background:#176d83; border-color:#176d83; color:#fff; box-shadow:0 4px 14px rgba(23,109,131,.19);
+}
+.st-key-main_navigation [data-testid="stButton"] button[kind="primary"]:hover {background:#125c70; color:#fff;}
+button:focus-visible, summary:focus-visible {outline:3px solid #2795af !important; outline-offset:3px;}
+.st-key-section_content {background:#fff; border:1px solid var(--sm-border); border-radius:20px; padding:clamp(13px,2.5vw,26px); box-shadow:var(--sm-shadow);}
+.st-key-section_content [data-testid="stMetric"] {background:#f7fafc;}
+.st-key-source_panel {background:#fff; border:1px solid var(--sm-border); border-radius:18px; padding:clamp(14px,2vw,24px); box-shadow:var(--sm-shadow);}
+@media (max-width:640px) {
+    .block-container {padding-top:3.1rem;}
+    .sm-hero {border-radius:16px;}
+    .sm-hero-inner {gap:12px;}
+    .sm-steps {gap:10px;}
+    .st-key-main_navigation [data-testid="stButton"] button {min-height:54px;}
+}
+@media (prefers-reduced-motion: reduce) { .st-key-main_navigation button {transition:none!important;} }
 </style>
 """, unsafe_allow_html=True)
 
-st.title(":material/inventory_2: СТОКМЕД")
-st.caption("Помощник фармацевта и закупочной службы · MVP 0.2 · интерфейс 2.1")
-st.markdown("Загрузите данные о запасах, проверьте предупреждения и скачайте отчёт для принятия решения.")
-st.warning("Демонстрационная версия. Используйте только синтетические данные на публичном сайте. Решение принимает фармацевт и закупочная служба. Для реального пилота необходима согласованная защищённая площадка.")
+st.markdown("""
+<section class="sm-hero" aria-label="СТОКМЕД — аналитика лекарственного обеспечения">
+  <div class="sm-hero-inner">
+    <div>
+      <div class="sm-brand">
+        <div class="sm-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10M7.5 5l9 4"/></svg>
+        </div>
+        <div><div class="sm-wordmark">STOCKMED</div><div class="sm-kicker">АНАЛИТИКА ЛЕКАРСТВЕННОГО ОБЕСПЕЧЕНИЯ</div></div>
+      </div>
+      <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
+      <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
+    </div>
+    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.2</div>
+  </div>
+  <div class="sm-steps" aria-label="Порядок работы">
+    <span><b class="sm-step-num">1</b> Источник данных</span>
+    <span><b class="sm-step-num">2</b> Результаты расчёта</span>
+    <span><b class="sm-step-num">3</b> Раздел аналитики</span>
+    <span><b class="sm-step-num">4</b> Отчёт и решение</span>
+  </div>
+</section>
+""", unsafe_allow_html=True)
+
+st.warning("Демонстрационная версия: на публичном сайте используйте только синтетические данные. Решения принимает специалист. Для реального пилота необходима согласованная защищённая площадка.", icon=":material/info:")
 with st.sidebar:
-    st.header(":material/tune: Настройки расчёта")
+    st.header(":material/tune: Настройки")
+    st.caption("Параметры обеспеченности")
     st.caption("Меняйте параметры — прогноз обновляется автоматически.")
     as_of = st.date_input("Дата расчёта", date.today())
     stale = st.number_input("Допустимый возраст выгрузки, дней", 0, 90, 7)
@@ -50,6 +142,8 @@ with st.sidebar:
     critical = st.number_input("Страховой период критичных позиций, дней", 0, 90, 14, help="Задаётся отдельно для наиболее важных позиций.")
     expiry = st.number_input("Предупреждать об истечении срока за, дней", 1, 365, 60)
     excess = st.number_input("Горизонт избыточного запаса, дней", 1, 365, 90)
+    st.divider()
+    st.markdown("**Финансирование**")
     budget = st.number_input("Условный бюджет, ₽", 0.0, value=20000.0, step=1000.0)
     st.caption("Пороги демонстрационные; согласовать с заказчиком.")
 
@@ -71,15 +165,16 @@ def read_csv(f):
     return pd.read_csv(f, sep=None, engine="python", encoding="utf-8-sig", dtype={"item_id": str, "event_id": str, "lot_id": str})
 
 sample = demo(as_of)
-st.subheader("1. Выберите источник данных")
-mode = st.radio("Источник данных", ["Демонстрация", "Excel", "CSV"], horizontal=True,
-                format_func=lambda value: {"Демонстрация": "Демо-данные", "Excel": "Загрузить Excel", "CSV": "Загрузить CSV"}[value])
-with st.expander(":material/download: Скачать шаблоны и посмотреть правила загрузки", expanded=False):
-    st.download_button("⬇ Скачать Excel-шаблон (3 листа)", excel_bytes(dict(zip(("items", "events", "lots"), sample))), "stockmed_v02.xlsx", type="primary")
-    for file_key, frame, title in zip(("items", "events", "lots"), sample, ("Остатки и расход", "Поставки и заявки", "Серии и сроки годности")):
-        st.download_button(f"⬇ {title} (CSV)", csv_bytes(frame), file_key+".csv")
-    st.caption("В шаблонах сохранены технические названия полей для корректного импорта. Не переименовывайте их.")
-    st.markdown("**items** — одна строка на код и склад; **events** — отдельные поставки и заявки; **lots** — серии текущего остатка. quantity_unit: base (единицы) или pack (упаковки). unit_price — цена базовой единицы. contract_available — только свободный объём договора, не заказанный ранее. additional_requests — отдельные заявки, не продублированные в events. История usage_ГГГГ_ММ — только завершённые месяцы. confirmed — подтверждено; planned — запланировано, но не подтверждено; requested — заявка; cancelled — отменено. Для отсутствующих поставок или серий используйте лист с заголовками без строк.")
+with st.container(key="source_panel"):
+    st.subheader("1. Выберите источник данных")
+    mode = st.radio("Источник данных", ["Демонстрация", "Excel", "CSV"], horizontal=True,
+                    format_func=lambda value: {"Демонстрация": "Демо-данные", "Excel": "Загрузить Excel", "CSV": "Загрузить CSV"}[value])
+    with st.expander(":material/download: Скачать шаблоны и посмотреть правила загрузки", expanded=False):
+        st.download_button("⬇ Скачать Excel-шаблон (3 листа)", excel_bytes(dict(zip(("items", "events", "lots"), sample))), "stockmed_v02.xlsx", type="primary")
+        for file_key, frame, title in zip(("items", "events", "lots"), sample, ("Остатки и расход", "Поставки и заявки", "Серии и сроки годности")):
+            st.download_button(f"⬇ {title} (CSV)", csv_bytes(frame), file_key+".csv")
+        st.caption("В шаблонах сохранены технические названия полей для корректного импорта. Не переименовывайте их.")
+        st.markdown("**items** — одна строка на код и склад; **events** — отдельные поставки и заявки; **lots** — серии текущего остатка. quantity_unit: base (единицы) или pack (упаковки). unit_price — цена базовой единицы. contract_available — только свободный объём договора, не заказанный ранее. additional_requests — отдельные заявки, не продублированные в events. История usage_ГГГГ_ММ — только завершённые месяцы. confirmed — подтверждено; planned — запланировано, но не подтверждено; requested — заявка; cancelled — отменено. Для отсутствующих поставок или серий используйте лист с заголовками без строк.")
 try:
     if mode == "Демонстрация":
         items, events, lots = sample
@@ -120,13 +215,14 @@ except Exception as exc:
     st.error(f"Ошибка данных: {localize_message(str(exc))}")
     st.stop()
 
-st.success("Расчёт выполнен. Выберите раздел ниже, чтобы изучить результаты.")
+st.success("Расчёт выполнен. Данные готовы к анализу.", icon=":material/check_circle:")
 st.subheader("2. Результаты расчёта")
-a,b,c,d = st.columns(4)
-a.metric("Позиций по складам", len(result))
-b.metric("🔴 Срочно", int(result.priority.eq("Красный").sum()))
-c.metric("🟡 Внимание", int(result.priority.eq("Жёлтый").sum()))
-d.metric("⚪ Требуют проверки", int(result.quality.ne("OK").sum()))
+with st.container(key="overview_metrics"):
+    a,b,c,d = st.columns(4)
+    a.metric("Позиций по складам", len(result))
+    b.metric("🔴 Срочно", int(result.priority.eq("Красный").sum()))
+    c.metric("🟡 Внимание", int(result.priority.eq("Жёлтый").sum()))
+    d.metric("⚪ Требуют проверки", int(result.quality.ne("OK").sum()))
 st.caption("Количество строк — пары код + склад, а не число уникальных препаратов. Разные единицы измерения не суммируются.")
 st.subheader("3. Выберите раздел")
 st.caption("Нажмите на крупную кнопку. Активный раздел выделен цветом.")
@@ -156,106 +252,109 @@ with st.container(key="main_navigation"):
                           use_container_width=True, on_click=select_section, args=(index,))
 active = st.session_state.active_section
 st.caption(SECTIONS[active][2])
-st.divider()
-if active == 0:
-    st.subheader("Что требует внимания")
-    st.caption("🔴 Срочно  ·  🟡 Внимание  ·  🟢 Риски не выявлены  ·  ⚪ Проверить данные")
-    st.markdown("**Фильтры списка**")
-    f1, f2, f3 = st.columns(3)
-    wh = f1.multiselect("Склад", list(WAREHOUSES), default=list(WAREHOUSES))
-    cat = f2.multiselect("Категория", list(CATEGORIES), default=list(CATEGORIES))
-    priorities = f3.multiselect("Приоритет", PRIORITIES, default=PRIORITIES, format_func=lambda p: VALUES["priority"].get(p, p))
-    view = result[result.warehouse.isin(wh) & result.category.isin(cat) & result.priority.isin(priorities)]
-    columns = {"priority":"Приоритет", "item_name":"Позиция", "warehouse":"Склад", "explanation":"Почему", "action":"Действие", "current_stock":"Остаток", "shortage_date":"Первый дефицит", "next_delivery":"Ближайшая поставка", "gap_days":"Дней до следующей поставки", "safety_stock":"Страховой запас", "quality":"Качество"}
-    st.caption(f"Показано {len(view)} из {len(result)} позиций. Для подробного графика откройте «Разбор позиции».")
-    st.dataframe(display_table(view.reindex(columns=list(columns))), hide_index=True, use_container_width=True)
-    st.subheader("Сводка по складам и категориям")
-    st.dataframe(display_table(result.groupby(["warehouse","category","priority"]).size().rename("Позиций").reset_index()), hide_index=True, use_container_width=True)
-    st.subheader("4. Сохраните результаты")
-    st.download_button("⬇ Скачать отчёт Excel на русском", excel_bytes({"Результаты":display_table(result, round_values=False),"Остатки и расход":display_table(items, round_values=False),"Поставки и заявки":display_table(events, round_values=False),"Серии":display_table(lots, round_values=False),"Проверка прогноза":display_table(audit, round_values=False)}), "stockmed_report_ru.xlsx", type="primary")
-    st.caption("Отчёт предназначен для просмотра. Для повторной загрузки используйте исходный шаблон с техническими полями.")
-    st.download_button("⬇ Скачать данные для повторной загрузки", excel_bytes({"items":items,"events":events,"lots":lots}), "stockmed_input.xlsx")
-elif active == 1:
-    st.subheader("Прогноз по выбранной позиции")
-    if not paths:
-        st.info("Нет позиций с достаточными данными.")
-    else:
-        names = {(r.item_id, r.warehouse): r.item_name for _, r in result.iterrows()}
-        key = st.selectbox("Выберите препарат или материал и склад", list(paths), format_func=lambda k: f"{names.get(k, k[0])} — {k[1]} ({k[0]})")
-        r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
-        st.subheader(r.item_name)
-        st.markdown(f"**{VALUES['priority'].get(r.priority, r.priority)}**")
-        st.write(r.explanation)
-        st.markdown("**Что делать:**")
-        st.write(r.action)
-        a,b,c = st.columns(3)
-        a.metric("Остаток", f"{r.current_stock:.0f}")
-        b.metric("Страховой запас", f"{r.safety_stock:.0f}")
-        c.metric("Прогноз 3 мес.", f"{r.forecast_3m:.0f}")
-        st.caption(f"Метод: {r.method}. Корректировка: {r.adjustment_pct:g}% — {r.adjustment_reason or 'нет'}. Единица: {r.base_unit}.")
-        path = paths[key].copy()
-        fig = px.line(path, x="date", y="balance", labels={"date":"Дата","balance":"Остаток на конец дня"}, title="Ежедневный прогноз остатка")
-        fig.add_hline(y=r.safety_stock, line_dash="dash", annotation_text="Страховой запас")
-        for dt in path.loc[path.received.gt(0),"date"]:
-            fig.add_shape(type="line", x0=str(dt), x1=str(dt), y0=0, y1=1, yref="paper", line=dict(dash="dot", color="green"))
-        st.plotly_chart(fig, use_container_width=True)
-        st.plotly_chart(px.bar(display_table(path, round_values=False), x=LABELS["date"], y=[LABELS[k] for k in ("received","unmet","expired")], barmode="group", labels={"variable":"Показатель","value":"Количество"}, title="Поставки, дефицит и истечение срока"), use_container_width=True)
-        path["week"] = [(d-as_of).days//7+1 for d in path.date]
-        path["month"] = path.date.map(lambda d: d.strftime("%Y-%m"))
-        agg = {"demand":"sum","received":"sum","unmet":"sum","expired":"sum","balance":"last"}
-        st.write("Ближайшие четыре недели")
-        st.dataframe(display_table(path[path.week.le(4)].groupby("week").agg(agg).reset_index()), hide_index=True, use_container_width=True)
-        st.write("Прогноз на три месяца от даты расчёта (по календарным месяцам, крайние могут быть неполными)")
-        st.dataframe(display_table(path.groupby("month").agg(agg).reset_index()), hide_index=True, use_container_width=True)
-        h = pd.DataFrame([{"period":d,"usage":v,"type":"Факт"} for d,v in histories.get(key,{}).items()])
-        f = path.groupby("month").demand.sum().reset_index().rename(columns={"demand":"usage","month":"period"})
-        f["period"] = pd.to_datetime(f.period)
-        f["type"] = "Прогноз (частичные месяцы возможны)"
-        chart = pd.concat([h,f],ignore_index=True)
-        st.plotly_chart(px.line(chart,x="period",y="usage",color="type",labels={"period":"Период","usage":"Расход","type":"Вид данных"},markers=True,title="История и прогноз расхода"),use_container_width=True)
-        st.write("Подтверждённые поставки, возможности дозаказа и заявки")
-        st.dataframe(pd.DataFrame([{"Подтверждено за 3 мес.":r.confirmed_3m,"Свободно по договору":r.contract_available,"Не подтверждено":r.planned,"Заявки":r.requests}]),hide_index=True)
-        with st.expander(":material/list_alt: Показать подробный расчёт по дням"):
-            st.dataframe(display_table(path.drop(columns=["week","month"])),hide_index=True, use_container_width=True)
-elif active == 2:
-    st.subheader("Сроки годности и качество данных")
-    st.caption("Первая таблица показывает риски по позициям. Вторая — исходные серии и даты годности.")
-    st.markdown("**Риски и актуальность сведений**")
-    st.dataframe(display_table(result.reindex(columns=["item_id","item_name","warehouse","updated_at","expiring","expired_now","projected_expired","quality"])),hide_index=True, use_container_width=True)
-    st.markdown("**Серии на складах**")
-    st.dataframe(display_table(lots),hide_index=True, use_container_width=True)
-    st.caption("FEFO: модель использует в первую очередь серии с ближайшим сроком. Неизвестные сроки будущих поставок не моделируются.")
-elif active == 3:
-    st.subheader("Распределение средств")
-    st.caption("Измените условный бюджет в настройках слева, чтобы сравнить варианты.")
-    allocation = allocate_budget(result, budget)
-    spent = allocation.allocated_cost.sum()
-    b1, b2, b3 = st.columns(3)
-    b1.metric("Доступный бюджет", f"{budget:,.0f} ₽")
-    b2.metric("Распределено", f"{spent:,.0f} ₽")
-    b3.metric("Остаток бюджета", f"{budget-spent:,.0f} ₽")
-    st.dataframe(display_table(allocation),hide_index=True, use_container_width=True)
-    st.caption("Ориентировочная закупка целыми упаковками. Приоритет: срочность, критичность, дата риска. Не создаёт заказов и не гарантирует устранения раннего разрыва. Свободные договорные объёмы требуют проверки.")
-elif active == 4:
-    st.subheader("Насколько точен прогноз")
-    st.caption("Ретроспективная проверка: прогноз на один месяц вперёд сравнивается с известным фактом.")
-    if audit.empty:
-        st.info("Недостаточно данных для оценки точности.")
-    else:
-        st.dataframe(display_table(audit),hide_index=True, use_container_width=True)
-    st.caption("MAPE исключает месяцы с нулевым фактом; WAPE рассчитывается при ненулевой сумме факта. Результаты демо не доказывают точность на реальных данных.")
-    st.write("Для оценки сигналов нужны датированные исторические снимки запасов и поставок, а также фактические случаи дефицита. Метрики раннего предупреждения, пропусков и ложных сигналов пока не рассчитаны.")
-    template = pd.DataFrame(columns=["item_id","warehouse","snapshot_date","alert_date","actual_shortage_date","alert_confirmed","manual_minutes","stockmed_minutes"])
-    st.download_button("⬇ Скачать шаблон журнала пилота (CSV)",csv_bytes(display_table(template)),"pilot_log.csv",type="primary")
-elif active == 5:
-    st.subheader("Данные, использованные в расчёте")
-    st.caption("Здесь можно проверить исходные значения. Таблицы предназначены для просмотра, а не для складских операций.")
-    st.markdown("**Остатки, расход и нормативы**")
-    st.dataframe(display_table(items),hide_index=True, use_container_width=True)
-    st.markdown("**Поставки и заявки**")
-    st.dataframe(display_table(events),hide_index=True, use_container_width=True)
-    st.markdown("**Серии и сроки годности**")
-    st.dataframe(display_table(lots),hide_index=True, use_container_width=True)
-    if st.button("Очистить текущий сеанс", help="Не заменяет согласованную политику удаления на сервере"):
-        st.session_state.clear()
-        st.rerun()
+with st.container(key="section_content"):
+    if active == 0:
+        st.subheader("Что требует внимания")
+        st.caption("🔴 Срочно  ·  🟡 Внимание  ·  🟢 Риски не выявлены  ·  ⚪ Проверить данные")
+        st.markdown("**Фильтры списка**")
+        f1, f2, f3 = st.columns(3)
+        wh = f1.multiselect("Склад", list(WAREHOUSES), default=list(WAREHOUSES))
+        cat = f2.multiselect("Категория", list(CATEGORIES), default=list(CATEGORIES))
+        priorities = f3.multiselect("Приоритет", PRIORITIES, default=PRIORITIES, format_func=lambda p: VALUES["priority"].get(p, p))
+        view = result[result.warehouse.isin(wh) & result.category.isin(cat) & result.priority.isin(priorities)]
+        columns = {"priority":"Приоритет", "item_name":"Позиция", "warehouse":"Склад", "explanation":"Почему", "action":"Действие", "current_stock":"Остаток", "shortage_date":"Первый дефицит", "next_delivery":"Ближайшая поставка", "gap_days":"Дней до следующей поставки", "safety_stock":"Страховой запас", "quality":"Качество"}
+        st.caption(f"Показано {len(view)} из {len(result)} позиций. Для подробного графика откройте «Разбор позиции».")
+        st.dataframe(display_table(view.reindex(columns=list(columns))), hide_index=True, use_container_width=True)
+        st.subheader("Сводка по складам и категориям")
+        st.dataframe(display_table(result.groupby(["warehouse","category","priority"]).size().rename("Позиций").reset_index()), hide_index=True, use_container_width=True)
+        st.subheader("4. Сохраните результаты")
+        st.caption("Русскоязычный отчёт для обсуждения и исходные данные для следующего расчёта.")
+        st.download_button("⬇ Скачать отчёт Excel на русском", excel_bytes({"Результаты":display_table(result, round_values=False),"Остатки и расход":display_table(items, round_values=False),"Поставки и заявки":display_table(events, round_values=False),"Серии":display_table(lots, round_values=False),"Проверка прогноза":display_table(audit, round_values=False)}), "stockmed_report_ru.xlsx", type="primary")
+        st.caption("Отчёт предназначен для просмотра. Для повторной загрузки используйте исходный шаблон с техническими полями.")
+        st.download_button("⬇ Скачать данные для повторной загрузки", excel_bytes({"items":items,"events":events,"lots":lots}), "stockmed_input.xlsx")
+    elif active == 1:
+        st.subheader("Прогноз по выбранной позиции")
+        if not paths:
+            st.info("Нет позиций с достаточными данными.")
+        else:
+            names = {(r.item_id, r.warehouse): r.item_name for _, r in result.iterrows()}
+            key = st.selectbox("Выберите препарат или материал и склад", list(paths), format_func=lambda k: f"{names.get(k, k[0])} — {k[1]} ({k[0]})")
+            r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
+            st.subheader(r.item_name)
+            st.markdown(f"**{VALUES['priority'].get(r.priority, r.priority)}**")
+            st.write(r.explanation)
+            st.markdown("**Что делать:**")
+            st.write(r.action)
+            a,b,c = st.columns(3)
+            a.metric("Остаток", f"{r.current_stock:.0f}")
+            b.metric("Страховой запас", f"{r.safety_stock:.0f}")
+            c.metric("Прогноз 3 мес.", f"{r.forecast_3m:.0f}")
+            st.caption(f"Метод: {r.method}. Корректировка: {r.adjustment_pct:g}% — {r.adjustment_reason or 'нет'}. Единица: {r.base_unit}.")
+            path = paths[key].copy()
+            fig = px.line(path, x="date", y="balance", labels={"date":"Дата","balance":"Остаток на конец дня"}, title="Ежедневный прогноз остатка")
+            fig.update_traces(line=dict(color="#176d83", width=3))
+            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=20,r=20,t=60,b=20), hovermode="x unified")
+            fig.add_hline(y=r.safety_stock, line_dash="dash", line_color="#b7812e", annotation_text="Страховой запас")
+            for dt in path.loc[path.received.gt(0),"date"]:
+                fig.add_shape(type="line", x0=str(dt), x1=str(dt), y0=0, y1=1, yref="paper", line=dict(dash="dot", color="green"))
+            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(px.bar(display_table(path, round_values=False), x=LABELS["date"], y=[LABELS[k] for k in ("received","unmet","expired")], barmode="group", color_discrete_sequence=["#288b83", "#bb4148", "#c68b28"], labels={"variable":"Показатель","value":"Количество"}, title="Поставки, дефицит и истечение срока"), use_container_width=True)
+            path["week"] = [(d-as_of).days//7+1 for d in path.date]
+            path["month"] = path.date.map(lambda d: d.strftime("%Y-%m"))
+            agg = {"demand":"sum","received":"sum","unmet":"sum","expired":"sum","balance":"last"}
+            st.write("Ближайшие четыре недели")
+            st.dataframe(display_table(path[path.week.le(4)].groupby("week").agg(agg).reset_index()), hide_index=True, use_container_width=True)
+            st.write("Прогноз на три месяца от даты расчёта (по календарным месяцам, крайние могут быть неполными)")
+            st.dataframe(display_table(path.groupby("month").agg(agg).reset_index()), hide_index=True, use_container_width=True)
+            h = pd.DataFrame([{"period":d,"usage":v,"type":"Факт"} for d,v in histories.get(key,{}).items()])
+            f = path.groupby("month").demand.sum().reset_index().rename(columns={"demand":"usage","month":"period"})
+            f["period"] = pd.to_datetime(f.period)
+            f["type"] = "Прогноз (частичные месяцы возможны)"
+            chart = pd.concat([h,f],ignore_index=True)
+            st.plotly_chart(px.line(chart,x="period",y="usage",color="type",color_discrete_sequence=["#7897a9","#176d83"],labels={"period":"Период","usage":"Расход","type":"Вид данных"},markers=True,title="История и прогноз расхода"),use_container_width=True)
+            st.write("Подтверждённые поставки, возможности дозаказа и заявки")
+            st.dataframe(pd.DataFrame([{"Подтверждено за 3 мес.":r.confirmed_3m,"Свободно по договору":r.contract_available,"Не подтверждено":r.planned,"Заявки":r.requests}]),hide_index=True)
+            with st.expander(":material/list_alt: Показать подробный расчёт по дням"):
+                st.dataframe(display_table(path.drop(columns=["week","month"])),hide_index=True, use_container_width=True)
+    elif active == 2:
+        st.subheader("Сроки годности и качество данных")
+        st.caption("Первая таблица показывает риски по позициям. Вторая — исходные серии и даты годности.")
+        st.markdown("**Риски и актуальность сведений**")
+        st.dataframe(display_table(result.reindex(columns=["item_id","item_name","warehouse","updated_at","expiring","expired_now","projected_expired","quality"])),hide_index=True, use_container_width=True)
+        st.markdown("**Серии на складах**")
+        st.dataframe(display_table(lots),hide_index=True, use_container_width=True)
+        st.caption("FEFO: модель использует в первую очередь серии с ближайшим сроком. Неизвестные сроки будущих поставок не моделируются.")
+    elif active == 3:
+        st.subheader("Распределение средств")
+        st.caption("Измените условный бюджет в настройках слева, чтобы сравнить варианты.")
+        allocation = allocate_budget(result, budget)
+        spent = allocation.allocated_cost.sum()
+        b1, b2, b3 = st.columns(3)
+        b1.metric("Доступный бюджет", f"{budget:,.0f} ₽")
+        b2.metric("Распределено", f"{spent:,.0f} ₽")
+        b3.metric("Остаток бюджета", f"{budget-spent:,.0f} ₽")
+        st.dataframe(display_table(allocation),hide_index=True, use_container_width=True)
+        st.caption("Ориентировочная закупка целыми упаковками. Приоритет: срочность, критичность, дата риска. Не создаёт заказов и не гарантирует устранения раннего разрыва. Свободные договорные объёмы требуют проверки.")
+    elif active == 4:
+        st.subheader("Насколько точен прогноз")
+        st.caption("Ретроспективная проверка: прогноз на один месяц вперёд сравнивается с известным фактом.")
+        if audit.empty:
+            st.info("Недостаточно данных для оценки точности.")
+        else:
+            st.dataframe(display_table(audit),hide_index=True, use_container_width=True)
+        st.caption("MAPE исключает месяцы с нулевым фактом; WAPE рассчитывается при ненулевой сумме факта. Результаты демо не доказывают точность на реальных данных.")
+        st.write("Для оценки сигналов нужны датированные исторические снимки запасов и поставок, а также фактические случаи дефицита. Метрики раннего предупреждения, пропусков и ложных сигналов пока не рассчитаны.")
+        template = pd.DataFrame(columns=["item_id","warehouse","snapshot_date","alert_date","actual_shortage_date","alert_confirmed","manual_minutes","stockmed_minutes"])
+        st.download_button("⬇ Скачать шаблон журнала пилота (CSV)",csv_bytes(display_table(template)),"pilot_log.csv",type="primary")
+    elif active == 5:
+        st.subheader("Данные, использованные в расчёте")
+        st.caption("Здесь можно проверить исходные значения. Таблицы предназначены для просмотра, а не для складских операций.")
+        st.markdown("**Остатки, расход и нормативы**")
+        st.dataframe(display_table(items),hide_index=True, use_container_width=True)
+        st.markdown("**Поставки и заявки**")
+        st.dataframe(display_table(events),hide_index=True, use_container_width=True)
+        st.markdown("**Серии и сроки годности**")
+        st.dataframe(display_table(lots),hide_index=True, use_container_width=True)
+        if st.button("Очистить текущий сеанс", help="Не заменяет согласованную политику удаления на сервере"):
+            st.session_state.clear()
+            st.rerun()
