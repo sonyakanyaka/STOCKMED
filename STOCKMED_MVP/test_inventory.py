@@ -425,3 +425,100 @@ def test_forecast_ui_overdue_pack_conversion():
                      columns=EVENTS)
     actual = overdue_deliveries(e, ("D01",PALL), TODAY, 10)
     assert actual["Количество в базовых единицах"].tolist() == [30]
+
+
+def test_v03_risks_independent(data):
+    items, events, lots = data
+    # Sufficient stock, but unknown expiration of future delivery is a quality issue.
+    row, _, _ = result_for(data, wh=HOSP)
+    # Force an adequately covered item with a delivery and no excess.
+    items.loc[0,"current_stock"] = 400
+    lots.loc[(lots.item_id=="D01") & (lots.warehouse==HOSP),"quantity"] = 400
+    extra = pd.DataFrame([["D01",HOSP,"E-hosp","confirmed",str(TODAY+timedelta(days=10)),800,"base"]],columns=EVENTS)
+    row, _, _ = result_for((items,pd.concat([events,extra]),lots),wh=HOSP)
+    assert row.coverage_status == "Достаточно по расчёту"
+    assert row.quality_status == "Есть замечания"
+    assert row.priority == "Зелёный"
+
+
+def test_v03_missing_is_not_zero(data):
+    items, events, lots = data
+    items.loc[1,"usage_2025_10"] = float("nan")
+    items.loc[1,"usage_2025_11"] = 0
+    row, _, _ = result_for(data)
+    assert row.missing_months == 1
+    assert row.history_months == 35
+    assert row.history_coverage == pytest.approx(35/36*100)
+    assert "2025-10" in row.quality and "2025-11" not in row.quality
+
+
+def test_v03_possible_duplicate_blocks_recommendation(data):
+    items, events, lots = data
+    extra=events.iloc[[0]].copy()
+    extra["event_id"]="E-other-id"
+    row,_,_=result_for((items,pd.concat([events,extra]),lots))
+    assert "Возможный дубль" in row.quality
+    assert pd.isna(row.suggested_qty)
+    assert row.quality_status == "Расчёт условный — обновить данные"
+
+
+def test_v03_multiple_risks(data):
+    items, events, lots = data
+    lots.loc[(lots.item_id=="D01") & (lots.warehouse==PALL),"expiry_date"]=str(TODAY+timedelta(days=2))
+    row,_,_=result_for(data)
+    assert "Дефицит" in row.all_risks
+    assert "Риск сроков годности" in row.all_risks
+    assert row.expiry_status=="Требует внимания"
+
+
+def test_v03_scenario_no_mutation(data):
+    from pilot_tools import scenario_analysis
+    snapshots=[x.copy(deep=True) for x in data]
+    before,after,rb,ra=scenario_analysis(*data,("D01",PALL),TODAY,25,7)
+    assert ra.forecast_3m == pytest.approx(rb.forecast_3m*1.25)
+    assert ra.next_delivery==rb.next_delivery+timedelta(days=7)
+    assert ra.shortage_date<=rb.shortage_date
+    for actual,original in zip(data,snapshots):
+        pd.testing.assert_frame_equal(actual,original)
+    same1,same2,_,_=scenario_analysis(*data,("D01",PALL),TODAY,0,0)
+    pd.testing.assert_frame_equal(same1,same2)
+
+
+def test_v03_experimental_models_comparable(data):
+    from pilot_tools import compare_models, METHODS, experimental_prediction
+    _,_,hist,_=analyze(*data,TODAY)
+    h=hist[("D01",HOSP)]
+    scores=compare_models(h)
+    assert len(scores)==len(METHODS)+1
+    assert set(scores["Проверено месяцев"])=={12}
+    assert (scores["MAE, ед."]>=0).all()
+    assert compare_models(dict(list(h.items())[:12])).empty
+    for method in METHODS:
+        assert experimental_prediction(h,TODAY,method)>=0
+
+
+def test_v03_pilot_metrics():
+    from pilot_tools import pilot_demo,pilot_metrics
+    log=pilot_demo(TODAY)
+    m=pilot_metrics(log)
+    assert m["Окон"]==5
+    assert m["Ранних подтверждённых сигналов"]==1
+    assert m["Пропущено или поздно"]==2
+    assert m["Ложных сигналов"]==1
+    assert m["Средняя заблаговременность, дн."]==8
+    assert m["Доля обнаруженных заранее, %"]==pytest.approx(100/3)
+    assert m["Экономия времени, %"]==pytest.approx(100*(150-50)/150)
+    with pytest.raises(ValueError):
+        pilot_metrics(pd.concat([log,log.iloc[[0]]]))
+
+
+def test_v03_ui_scenario_and_models():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    app.button(key="whatif_run").click().run()
+    assert not app.exception and not app.error
+    app.button(key="nav_4").click().run()
+    assert not app.exception and not app.error
+    assert any("Метод" in x.value.columns for x in app.dataframe)
+    assert any("Показатель" in x.value.columns for x in app.dataframe)
