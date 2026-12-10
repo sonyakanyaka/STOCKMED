@@ -14,10 +14,11 @@ from inventory import (ITEMS, EVENTS, LOTS, WAREHOUSES, CATEGORIES, PRIORITIES,
 from ui_labels import LABELS, VALUES, display_table, localize_message
 from demo_scenarios import SCENARIOS, make_scenario
 from pilot_tools import compare_models, scenario_analysis, pilot_metrics, pilot_demo, PILOT_COLUMNS
+from risk_ui import RISK_CSS, risk_cards_html
 from forecast_ui import (balance_figure, events_figure, weekly_forecast, weekly_figure,
                          consumption_profile, overdue_deliveries, russian_axis, ru_month)
 
-st.set_page_config(page_title="СТОКМЕД | MVP 0.2", page_icon=":material/inventory_2:", layout="wide")
+st.set_page_config(page_title="СТОКМЕД | MVP 0.3", page_icon=":material/inventory_2:", layout="wide")
 
 st.markdown("""
 <style>
@@ -127,7 +128,7 @@ st.markdown("""
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.3 · экспериментальная аналитика</div>
+    <div class="sm-hero-tag">MVP 0.3 · интерфейс 3.1</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -137,6 +138,8 @@ st.markdown("""
   </div>
 </section>
 """, unsafe_allow_html=True)
+
+st.markdown("<style>" + RISK_CSS + "</style>", unsafe_allow_html=True)
 
 st.warning("Демонстрационная версия: на публичном сайте используйте только синтетические данные. Решения принимает специалист. Для реального пилота необходима согласованная защищённая площадка.", icon=":material/info:")
 with st.sidebar:
@@ -301,13 +304,11 @@ with st.container(key="section_content"):
                 st.caption("Для выраженной сезонности выберите парацетамол, лоратадин или раствор для регидратации. Профили расхода условные.")
             r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
             st.subheader(r.item_name)
+            st.caption(f"Склад: {key[1]} · Код позиции: {key[0]}")
             st.markdown(f"**{VALUES['priority'].get(r.priority, r.priority)}**")
             st.write(r.explanation)
-            st.dataframe(pd.DataFrame([{"Обеспеченность": r.coverage_status, "Избыточность": r.excess_status,
-                                       "Сроки годности": r.expiry_status, "Качество данных": r.quality_status}]),
-                         hide_index=True, use_container_width=True)
-            st.markdown("**Все выявленные риски:**")
-            st.write(r.all_risks)
+            st.markdown(risk_cards_html(r), unsafe_allow_html=True)
+            st.caption("Статусы оцениваются независимо. При недостаточных или устаревших данных выводы об обеспеченности условны.")
             if r.quality != "OK":
                 st.warning(localize_message(r.quality))
             st.markdown("**Что делать:**")
