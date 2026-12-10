@@ -550,7 +550,33 @@ def test_v03_risk_cards_in_position_view():
     card=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
     for label in ("Обеспеченность","Избыточность","Сроки годности","Качество данных","Все выявленные риски"):
         assert label in card
-    app.selectbox[1].select_index(1).run()
+    current = app.selectbox[1].value
+    other = ("S005", HOSP) if current != ("S005", HOSP) else ("S001", HOSP)
+    app.selectbox[1].set_value(other).run()
     assert not app.exception and not app.error
     card2=next(x.value for x in app.markdown if 'class="sm-risk-grid"' in x.value)
     assert card2.count('class="sm-risk-card"')==4
+
+
+def test_v03_action_card_preserves_steps_and_escapes():
+    from risk_ui import action_box_html
+    source = "Сначала актуализировать данные; проверить дозаказ и новую закупку; <script>alert(1)</script>"
+    html = action_box_html(source)
+    assert 'class="sm-action-box"' in html
+    assert "<h3>Что делать</h3>" in html
+    assert html.count("<li>") == 3
+    assert html.index("Сначала актуализировать данные") < html.index("проверить дозаказ и новую закупку")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert action_box_html("Проверять при обновлении данных").count("<li>")==1
+    assert "Рекомендация недоступна" in action_box_html("")
+
+
+def test_v03_action_card_in_position_view():
+    from streamlit.testing.v1 import AppTest
+    app=AppTest.from_file(str(Path(__file__).with_name("app.py")),default_timeout=60).run()
+    app.button(key="nav_1").click().run()
+    assert not app.exception and not app.error
+    card=next(x.value for x in app.markdown if 'class="sm-action-box"' in x.value)
+    assert "<h3>Что делать</h3>" in card
+    assert "<li>" in card
+    assert "Не являются оформленным заказом" in card
