@@ -296,3 +296,66 @@ def test_streamlit_tables_in_russian():
     assert "Годен до" in seen
     assert "Качество данных" in seen
     assert "Остаток бюджета, ₽" in seen
+
+
+@pytest.mark.parametrize("scenario", ["mixed","stable","shortage","expiry","quality"])
+def test_large_demo_scenarios(scenario):
+    from demo_scenarios import make_scenario
+    from io import BytesIO
+    items, events, lots = make_scenario(TODAY, scenario)
+    assert len(items) == 60 and items.item_id.nunique() == 30
+    assert items.groupby("warehouse").size().tolist() == [30,30]
+    assert len([c for c in items if c.startswith("usage_")]) == 36
+    result, paths, _, _ = analyze(items, events, lots, TODAY)
+    assert len(paths) == len(result) == 60
+    assert not result.explanation.str.contains("расчёт невозможен").any()
+    if scenario == "stable":
+        assert result.unmet_qty.max() < 1e-6
+    if scenario in ("mixed", "shortage"):
+        assert result.gap_days.notna().any()
+        assert result.priority.eq("Красный").any()
+    if scenario == "expiry":
+        assert result.projected_expired.sum() > 0
+        assert result.expired_now.sum() > 0
+    if scenario == "quality":
+        assert result.quality.str.contains("устарела").any()
+        assert result.quality.str.contains("Просроченная").any()
+        assert result.quality.str.contains("серии").any()
+    # Test the exact three-sheet Excel/CSV input format, including missing cells.
+    xlsx = BytesIO()
+    with pd.ExcelWriter(xlsx, engine="openpyxl") as writer:
+        for name, frame in zip(("items","events","lots"), (items,events,lots)):
+            frame.to_excel(writer, sheet_name=name, index=False)
+    xlsx.seek(0)
+    book = pd.read_excel(xlsx, sheet_name=None)
+    csv_frames = [pd.read_csv(BytesIO(frame.to_csv(index=False).encode("utf-8-sig"))) for frame in (items,events,lots)]
+    for loaded in ([book[k] for k in ("items","events","lots")],csv_frames):
+        actual, _, _, _ = analyze(*loaded, TODAY)
+        pd.testing.assert_series_equal(actual.priority, result.priority)
+        assert actual.forecast_3m.tolist() == pytest.approx(result.forecast_3m.tolist())
+
+
+def test_large_demo_seasonal_forecast():
+    import calendar
+    from demo_scenarios import make_scenario
+    day = date(2026,12,10)
+    items, events, lots = make_scenario(day, "mixed")
+    result, paths, hist, _ = analyze(items, events, lots, day)
+    path = paths[("S001", HOSP)].copy()
+    path["month"] = path.date.map(lambda d: d.replace(day=1))
+    monthly = path.groupby("month").demand.mean()
+    full_month = [v*calendar.monthrange(d.year,d.month)[1] for d,v in monthly.items()]
+    assert len(set(round(v,2) for v in full_month)) >= 3
+    assert full_month[1] > full_month[2] > full_month[3]
+    assert len(hist[("S001", HOSP)]) == 36
+
+
+def test_streamlit_demo_scenario_switch():
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=60).run()
+    assert not app.exception and not app.error
+    app.selectbox(key="demo_scenario").set_value("expiry").run()
+    assert not app.exception and not app.error
+    assert app.metric[0].value == "60"
+    app.button(key="nav_1").click().run()
+    assert not app.exception and not app.error
