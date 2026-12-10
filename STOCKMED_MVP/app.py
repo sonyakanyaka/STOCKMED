@@ -1,5 +1,8 @@
 from datetime import date
 from io import BytesIO
+import calendar
+import hashlib
+from zipfile import ZipFile, ZIP_DEFLATED
 
 import pandas as pd
 import plotly.express as px
@@ -9,6 +12,7 @@ from inventory import (ITEMS, EVENTS, LOTS, WAREHOUSES, CATEGORIES, PRIORITIES,
                        analyze, allocate_budget, demo)
 
 from ui_labels import LABELS, VALUES, display_table, localize_message
+from demo_scenarios import SCENARIOS, make_scenario
 
 st.set_page_config(page_title="СТОКМЕД | MVP 0.2", page_icon=":material/inventory_2:", layout="wide")
 
@@ -120,7 +124,7 @@ st.markdown("""
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.2</div>
+    <div class="sm-hero-tag">MVP 0.2 · интерфейс 2.3</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -164,13 +168,22 @@ def csv_bytes(df):
 def read_csv(f):
     return pd.read_csv(f, sep=None, engine="python", encoding="utf-8-sig", dtype={"item_id": str, "event_id": str, "lot_id": str})
 
-sample = demo(as_of)
 with st.container(key="source_panel"):
     st.subheader("1. Выберите источник данных")
     mode = st.radio("Источник данных", ["Демонстрация", "Excel", "CSV"], horizontal=True,
                     format_func=lambda value: {"Демонстрация": "Демо-данные", "Excel": "Загрузить Excel", "CSV": "Загрузить CSV"}[value])
-    with st.expander(":material/download: Скачать шаблоны и посмотреть правила загрузки", expanded=False):
-        st.download_button("⬇ Скачать Excel-шаблон (3 листа)", excel_bytes(dict(zip(("items", "events", "lots"), sample))), "stockmed_v02.xlsx", type="primary")
+    scenario = st.selectbox("Демонстрационный сценарий / набор для скачивания", list(SCENARIOS),
+                            format_func=lambda k: SCENARIOS[k][0], key="demo_scenario")
+    sample = make_scenario(as_of, scenario)
+    st.caption(SCENARIOS[scenario][1] + " 30 наименований на каждом складе; 36 месяцев истории (кроме намеренных пропусков в сценарии качества).")
+    with st.expander(":material/download: Скачать выбранный набор Excel или CSV", expanded=False):
+        st.caption(f"Дата снимка: {as_of:%d.%m.%Y}. Для проверки импорта установите эту же дату расчёта. Все данные вымышлены.")
+        st.download_button("⬇ Скачать Excel (3 листа)", excel_bytes(dict(zip(("items", "events", "lots"), sample))), f"stockmed_{scenario}_{as_of}.xlsx", type="primary")
+        archive = BytesIO()
+        with ZipFile(archive, "w", ZIP_DEFLATED) as z:
+            for file_key, frame in zip(("items", "events", "lots"), sample):
+                z.writestr(file_key + ".csv", csv_bytes(frame))
+        st.download_button("⬇ Скачать все 3 CSV (ZIP)", archive.getvalue(), f"stockmed_{scenario}_{as_of}_csv.zip", mime="application/zip")
         for file_key, frame, title in zip(("items", "events", "lots"), sample, ("Остатки и расход", "Поставки и заявки", "Серии и сроки годности")):
             st.download_button(f"⬇ {title} (CSV)", csv_bytes(frame), file_key+".csv")
         st.caption("В шаблонах сохранены технические названия полей для корректного импорта. Не переименовывайте их.")
@@ -178,7 +191,7 @@ with st.container(key="source_panel"):
 try:
     if mode == "Демонстрация":
         items, events, lots = sample
-        st.info("Синтетический пример: один препарат на двух складах, подтверждённая поставка позже исчерпания остатка.")
+        st.info(f"Демо: {SCENARIOS[scenario][0]}. {len(items)} пар позиция–склад, {items.item_id.nunique()} уникальных наименований. Данные не относятся к реальному учреждению.")
     elif mode == "Excel":
         f = st.file_uploader("Выберите Excel-файл с остатками, поставками и сериями", type=["xlsx"])
         if f is None:
@@ -200,13 +213,14 @@ try:
         edit_cols = ["item_id", "item_name", "warehouse", "adjustment_pct", "adjustment_reason", "min_stock", "safety_days"]
         if not set(edit_cols).issubset(items.columns):
             raise ValueError("Новый формат требует кода позиции и склада. Старые файлы необходимо дополнить, не подставляя вымышленные даты.")
+        editor_id = hashlib.sha256(items.to_csv(index=False).encode("utf-8")).hexdigest()[:16]
         edited = st.data_editor(items[edit_cols], disabled=edit_cols[:3], hide_index=True,
                                 column_config={"item_id": "Код позиции", "item_name": "Наименование", "warehouse": "Склад",
                                                "adjustment_pct": st.column_config.NumberColumn("Поправка, %", min_value=-100, max_value=1000),
                                                "adjustment_reason": st.column_config.TextColumn("Причина корректировки"),
                                                "min_stock": st.column_config.NumberColumn("Минимум", min_value=0),
                                                "safety_days": st.column_config.NumberColumn("Буфер, дней", min_value=0, max_value=180)},
-                                key="adjustments")
+                                key=f"adjustments_{mode}_{scenario}_{as_of}_{editor_id}")
         items = items.copy()
         for col in edit_cols[3:]:
             items[col] = edited[col].values
@@ -279,6 +293,8 @@ with st.container(key="section_content"):
         else:
             names = {(r.item_id, r.warehouse): r.item_name for _, r in result.iterrows()}
             key = st.selectbox("Выберите препарат или материал и склад", list(paths), format_func=lambda k: f"{names.get(k, k[0])} — {k[1]} ({k[0]})")
+            if mode == "Демонстрация":
+                st.caption("Для выраженной сезонности выберите парацетамол, лоратадин или раствор для регидратации. Профили расхода условные.")
             r = result[(result.item_id == key[0]) & (result.warehouse == key[1])].iloc[0]
             st.subheader(r.item_name)
             st.markdown(f"**{VALUES['priority'].get(r.priority, r.priority)}**")
@@ -306,12 +322,21 @@ with st.container(key="section_content"):
             st.dataframe(display_table(path[path.week.le(4)].groupby("week").agg(agg).reset_index()), hide_index=True, use_container_width=True)
             st.write("Прогноз на три месяца от даты расчёта (по календарным месяцам, крайние могут быть неполными)")
             st.dataframe(display_table(path.groupby("month").agg(agg).reset_index()), hide_index=True, use_container_width=True)
-            h = pd.DataFrame([{"period":d,"usage":v,"type":"Факт"} for d,v in histories.get(key,{}).items()])
-            f = path.groupby("month").demand.sum().reset_index().rename(columns={"demand":"usage","month":"period"})
+            h = pd.DataFrame([{"period":pd.Timestamp(d),"usage":v,"type":"Факт"} for d,v in histories.get(key,{}).items()],
+                             columns=["period","usage","type"])
+            # Compare like with like: monthly totals versus equivalent full-month
+            # rates derived from the actual daily forecast, not partial-month sums.
+            f = path.groupby("month").demand.mean().reset_index().rename(columns={"demand":"usage","month":"period"})
             f["period"] = pd.to_datetime(f.period)
-            f["type"] = "Прогноз (частичные месяцы возможны)"
-            chart = pd.concat([h,f],ignore_index=True)
-            st.plotly_chart(px.line(chart,x="period",y="usage",color="type",color_discrete_sequence=["#7897a9","#176d83"],labels={"period":"Период","usage":"Расход","type":"Вид данных"},markers=True,title="История и прогноз расхода"),use_container_width=True)
+            f["usage"] = f["usage"] * f["period"].dt.days_in_month
+            f["type"] = "Прогноз (месячный темп)"
+            chart = pd.concat([h,f],ignore_index=True).sort_values("period")
+            forecast_fig = px.line(chart,x="period",y="usage",color="type",color_discrete_map={"Факт":"#7897a9","Прогноз (месячный темп)":"#176d83"},labels={"period":"Период","usage":"Расход за полный месяц","type":"Вид данных"},markers=True,title="История и сезонный прогноз расхода")
+            forecast_fig.update_traces(selector=dict(name="Прогноз (месячный темп)"),line=dict(dash="dash",width=3))
+            if not f.empty:
+                forecast_fig.add_vline(x=f.period.iloc[0].timestamp()*1000,line_dash="dot",line_color="#176d83")
+            st.plotly_chart(forecast_fig,use_container_width=True)
+            st.caption("Для сравнения сезонности прогноз показан в пересчёте на полный календарный месяц, включая крайние неполные месяцы. Фактический объём потребности ровно за три месяца от даты расчёта указан в таблице выше.")
             st.write("Подтверждённые поставки, возможности дозаказа и заявки")
             st.dataframe(pd.DataFrame([{"Подтверждено за 3 мес.":r.confirmed_3m,"Свободно по договору":r.contract_available,"Не подтверждено":r.planned,"Заявки":r.requests}]),hide_index=True)
             with st.expander(":material/list_alt: Показать подробный расчёт по дням"):
