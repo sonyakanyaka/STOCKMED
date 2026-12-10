@@ -36,6 +36,16 @@ RISK_CSS = """
 .sm-risk-list h3 {font-size:1rem;margin:0 0 8px;padding:0}
 .sm-risk-list ul {padding-left:1.25rem;margin:0;line-height:1.55}
 .sm-risk-list li+li {margin-top:5px}
+.sm-action-box {border:1px solid #c9dfe8;border-left:5px solid #176d83;border-radius:16px;background:#f1f8fb;padding:18px 20px;margin:12px 0 18px;box-shadow:0 3px 12px rgba(37,76,101,.05)}
+.sm-action-head {display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.sm-action-icon {width:27px;height:27px;color:#176d83;flex:none}
+.sm-action-head h3 {font-size:1.16rem;font-weight:750;color:#183747;margin:0;padding:0}
+.sm-action-steps {list-style:none;padding:0;margin:0;counter-reset:sm-action}
+.sm-action-steps li {display:flex;align-items:flex-start;gap:12px;padding:10px 0;color:#182c3b;font-size:1rem;font-weight:650;line-height:1.55;overflow-wrap:anywhere;counter-increment:sm-action}
+.sm-action-steps li+li {border-top:1px solid #d5e5ec}
+.sm-action-steps li::before {content:counter(sm-action);display:grid;place-items:center;flex:none;width:27px;height:27px;border-radius:8px;background:#dceef4;color:#176d83;font-size:.84rem;font-weight:750}
+.sm-action-note {font-size:.82rem;color:#526a79;margin-top:12px;line-height:1.45}
+@media (max-width:640px) {.sm-action-box {padding:14px 15px}}
 @media (max-width:640px) {.sm-risk-grid {grid-template-columns:1fr;gap:9px}.sm-risk-card {min-height:0;padding:14px 16px}}
 """
 
@@ -63,4 +73,17 @@ def risk_cards_html(row):
     parts.append('<section class="sm-risk-list" aria-label="Все выявленные риски"><h3>Все выявленные риски</h3><ul>')
     parts.extend(f'<li>{escape(risk)}</li>' for risk in risks)
     parts.append('</ul></section>')
+    return "".join(parts)
+
+
+def action_box_html(text):
+    """Render the existing recommendation in order, preserving its wording."""
+    steps = [p.strip() for p in str(text).split(";") if p.strip()] if text is not None else []
+    if not steps:
+        steps = ["Рекомендация недоступна — проверьте исходные данные."]
+    parts = ['<section class="sm-action-box" aria-label="Что делать">',
+             '<div class="sm-action-head"><svg class="sm-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m8 13 3 3 5-6"/></svg><h3>Что делать</h3></div>',
+             '<ol class="sm-action-steps" role="list">']
+    parts.extend(f'<li><span>{escape(step)}</span></li>' for step in steps)
+    parts.append('</ol><div class="sm-action-note">Рекомендации для проверки ответственным специалистом. Не являются оформленным заказом.</div></section>')
     return "".join(parts)
