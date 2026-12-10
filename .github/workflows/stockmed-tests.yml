@@ -1,9 +1,9 @@
 name: STOCKMED tests
 on:
   push:
-    branches: [feature/pilot-v02, main]
+    branches: [feature/pilot-v02, feature/pilot-v03, main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/pilot-v02]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,5 +20,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt pytest
-      - run: python -m compileall -q inventory.py app.py test_inventory.py
+      - run: python -m compileall -q inventory.py app.py test_inventory.py pilot_tools.py forecast_ui.py demo_scenarios.py ui_labels.py
       - run: python -m pytest -v --tb=short
