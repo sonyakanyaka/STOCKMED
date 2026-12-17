@@ -123,12 +123,12 @@ st.markdown("""
         <div class="sm-logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10M7.5 5l9 4"/></svg>
         </div>
-        <div><div class="sm-wordmark">STOCKMED</div><div class="sm-kicker">АНАЛИТИКА ЛЕКАРСТВЕННОГО ОБЕСПЕЧЕНИЯ</div></div>
+        <div><div class="sm-wordmark">STOCKMED</div><div class="sm-kicker">ЛЕКАРСТВА · РАСХОДНИКИ · ОБОРУДОВАНИЕ</div></div>
       </div>
       <h1>Управление запасами.<br><span>Решения вовремя.</span></h1>
       <p>Прогнозируйте потребность, контролируйте риски и планируйте закупки по каждому складу в единой рабочей панели.</p>
     </div>
-    <div class="sm-hero-tag">MVP 0.3 · интерфейс 3.2</div>
+    <div class="sm-hero-tag">MVP 0.3 · два склада</div>
   </div>
   <div class="sm-steps" aria-label="Порядок работы">
     <span><b class="sm-step-num">1</b> Источник данных</span>
@@ -142,6 +142,67 @@ st.markdown("""
 st.markdown("<style>" + RISK_CSS + "</style>", unsafe_allow_html=True)
 
 st.warning("Демонстрационная версия: на публичном сайте используйте только синтетические данные. Решения принимает специалист. Для реального пилота необходима согласованная защищённая площадка.", icon=":material/info:")
+def equipment_demo():
+    st.subheader("Паллиативная служба · оборудование")
+    st.caption("Учебный снимок на начало дня • все числа вымышлены • каждый аппарат имеет один статус")
+    # Total, issued, repair, awaiting checks, reserved, additional requests.
+    fleet = [
+        ("Кислородный концентратор", 20, 12, 3, 2, 1, 4),
+        ("Аспиратор", 16, 9, 1, 1, 2, 3),
+        ("Пульсоксиметр", 30, 17, 2, 2, 1, 3),
+        ("Аппарат НИВЛ", 10, 7, 1, 1, 1, 1),
+        ("Инфузионный насос", 18, 11, 2, 1, 1, 2),
+        ("Насос для энтерального питания", 14, 8, 2, 1, 1, 3),
+        ("Небулайзер", 25, 14, 1, 2, 2, 4),
+        ("Противопролежневый матрас", 22, 16, 1, 2, 1, 2),
+    ]
+    scenario = st.radio("Сценарий", ["Сегодня", "Спрос вырос", "После проверки"], horizontal=True)
+    records = []
+    for name,total,issued,repair,checks,reserved,requests in fleet:
+        if scenario == "Спрос вырос":
+            requests += 2
+        if scenario == "После проверки":
+            checks = 0
+        free = total-issued-repair-checks-reserved
+        gap = max(0,requests-free)
+        records.append([name,total,issued,repair,checks,reserved,free,requests,gap])
+    data = pd.DataFrame(records, columns=["Оборудование","Всего","Выдано","В ремонте","Проверка","Резерв","Доступно","Новые заявки, шт.","Не хватает"])
+    st.caption({"Сегодня":"Новые заявки не включают резерв.", "Спрос вырос":"Дополнительно запрошено по две единицы каждого вида. Резерв сохранён.", "После проверки":"Модельный сценарий. Все ожидавшие проверки аппараты допущены к выдаче. Ремонт и резерв без изменений."}[scenario])
+    name = st.selectbox("Вид оборудования", data.iloc[:,0].tolist())
+    _,total,issued,repair,checks,reserved,free,requests,gap = data[data.iloc[:,0]==name].iloc[0].tolist()
+    for col,title,value in zip(st.columns(4),["Всего","Доступно","Запрошено","Не хватает"],[total,free,requests,gap]):
+        col.metric(title,value)
+    st.write(f"Доступно {free} из {total}. Выдано {issued}, в ремонте {repair}, на проверке {checks}, в резерве {reserved}.")
+    if gap:
+        st.warning(f"Не хватает {gap} шт. Уточните сроки проверки и возврата, затем передайте незакрытую потребность ответственному.")
+    elif free == requests:
+        st.info("Заявки покрыты ровно. Свободных единиц после выдачи не останется.")
+    else:
+        st.success(f"После выполнения заявок останется {free-requests} шт.")
+    st.caption("Расчёт по видам. Совместимость и готовность конкретного аппарата подтверждает специалист.")
+    only = st.checkbox("Только виды с нехваткой")
+    view = data[data["Не хватает"]>0] if only else data
+    st.dataframe(view, hide_index=True, use_container_width=True)
+    st.download_button("Скачать показанные строки · CSV", view.assign(Сценарий=scenario).to_csv(index=False,sep=";").encode("utf-8-sig"),"equipment_demo.csv")
+
+area = st.segmented_control("Раздел склада", ["Стационар","Паллиативная служба","Оба склада · лекарства и расходники"], default="Оба склада · лекарства и расходники", key="area")
+if not area:
+    st.info("Выберите раздел склада.")
+    st.stop()
+if area == WAREHOUSES[1]:
+    if st.radio("Направление", ["Оборудование", "Лекарства и расходники"], horizontal=True) == "Оборудование":
+        equipment_demo()
+        st.stop()
+scope = area if area in WAREHOUSES else None
+
+def scoped(tables):
+    if not scope:
+        return tables
+    for frame in tables:
+        if "warehouse" not in frame or not frame.warehouse.isin(WAREHOUSES).all():
+            raise ValueError("Проверьте названия складов во всех таблицах.")
+    return tuple(frame[frame.warehouse==scope].reset_index(drop=True) for frame in tables)
+
 with st.sidebar:
     st.header(":material/tune: Настройки")
     st.caption("Параметры обеспеченности")
@@ -180,7 +241,7 @@ with st.container(key="source_panel"):
                     format_func=lambda value: {"Демонстрация": "Демо-данные", "Excel": "Загрузить Excel", "CSV": "Загрузить CSV"}[value])
     scenario = st.selectbox("Демонстрационный сценарий / набор для скачивания", list(SCENARIOS),
                             format_func=lambda k: SCENARIOS[k][0], key="demo_scenario")
-    sample = make_scenario(as_of, scenario)
+    sample = scoped(make_scenario(as_of, scenario))
     st.caption(SCENARIOS[scenario][1] + " 30 наименований на каждом складе; 36 месяцев истории (кроме намеренных пропусков в сценарии качества).")
     with st.expander(":material/download: Скачать выбранный набор Excel или CSV", expanded=False):
         st.caption(f"Дата снимка: {as_of:%d.%m.%Y}. Для проверки импорта установите эту же дату расчёта. Все данные вымышлены.")
@@ -211,6 +272,9 @@ try:
             st.info("Для расчёта загрузите все три CSV-файла. Если поставок или серий нет, используйте пустой шаблон с заголовками.")
             st.stop()
         items, events, lots = [read_csv(f) for f in files]
+    items, events, lots = scoped((items,events,lots))
+    if items.empty:
+        raise ValueError("Для выбранного склада нет позиций.")
     with st.expander(":material/edit: Изменить прогноз и нормативы (необязательно)"):
         st.caption("Редактируйте только доступные ячейки. Изменения пересчитывают прогноз, но не изменяют исходный файл. При поправке потребности укажите причину.")
         for col in ("adjustment_pct", "adjustment_reason", "min_stock", "safety_days"):
@@ -278,7 +342,7 @@ with st.container(key="section_content"):
         st.caption("🔴 Срочно  ·  🟡 Внимание  ·  🟢 Риски не выявлены  ·  ⚪ Проверить данные")
         st.markdown("**Фильтры списка**")
         f1, f2, f3 = st.columns(3)
-        wh = f1.multiselect("Склад", list(WAREHOUSES), default=list(WAREHOUSES))
+        wh = f1.multiselect("Склад", [scope] if scope else list(WAREHOUSES), default=[scope] if scope else list(WAREHOUSES))
         cat = f2.multiselect("Категория", list(CATEGORIES), default=list(CATEGORIES))
         priorities = f3.multiselect("Приоритет", PRIORITIES, default=PRIORITIES, format_func=lambda p: VALUES["priority"].get(p, p))
         view = result[result.warehouse.isin(wh) & result.category.isin(cat) & result.priority.isin(priorities)]
@@ -416,7 +480,7 @@ with st.container(key="section_content"):
         st.subheader("Сравнение экспериментальных моделей")
         st.caption("Одинаковые проверочные месяцы, прогноз на месяц вперёд; фиксированные параметры. Результаты не заменяют текущую модель автоматически и не являются независимой оценкой выбранного победителя.")
         if histories:
-            model_key = st.selectbox("Позиция для сравнения методов", list(histories), format_func=lambda k: f"{k[0]} — {k[1]}", key="model_position")
+            model_key = st.selectbox("Позиция для сравнения методов", list(histories), format_func=lambda k: f"{k[0]} — {k[1]}", key=f"model_position_{scope}")
             scores = compare_models(histories[model_key])
             if scores.empty:
                 st.info("Для сопоставления методов требуется не менее 30 последовательных известных месяцев.")
